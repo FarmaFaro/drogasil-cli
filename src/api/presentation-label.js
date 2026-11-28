@@ -54,6 +54,24 @@ export function requestsDrops(query) {
   return /\b(?:gotas?|gts)\b/iu.test(query);
 }
 
+// Compare explicit package volumes. A concentration denominator or a dose per
+// administration does not describe the amount in a sealed bottle.
+export function bottleVolumeConflict(product) {
+  const volumes = values => [...new Set(values.map(Number))].sort((a, b) => a - b);
+  const titles = [product.name, product.itemName].filter(Boolean).map(normalize);
+  if (titles.some(title => /\bkit\b|\b\d+\s*[x×]\s*\d|\b(?:[2-9]|\d{2,})\s*frascos?\b/.test(title))) return null;
+  const titleVolumes = titles.flatMap(title => {
+    const label = title.replace(/(?:\/|\bpor\s+)\s*\d+(?:\.\d+)?\s*ml\b/g, '');
+    return [...label.matchAll(/\b(\d+(?:\.\d+)?)\s*ml\b(?!\s*\/)/g)].map(match => match[1]);
+  });
+  const fieldVolumes = [product.facts?.Quantidade, product.details?.quantidade,
+    product.filters?.Quantidade, product.packageQuantities, product.pack].flat().filter(Boolean)
+    .map(value => /^(\d+(?:\.\d+)?)\s*ml$/.exec(normalize(value))?.[1]).filter(Boolean);
+  const labelMl = volumes(titleVolumes), quantityMl = volumes(fieldVolumes);
+  if (!labelMl.length || !quantityMl.length || new Set([...labelMl, ...quantityMl]).size === 1) return null;
+  return { labelMl, quantityMl };
+}
+
 export function documentedDrops(product) {
   const label = normalize([product.name, product.filters?.['Forma farmacêutica']].join(' '));
   if (/\b(?:injet[a-z]*|ampolas?|comprimidos?|capsulas?)\b/.test(label)) return false;
@@ -71,6 +89,7 @@ export function documentedDrops(product) {
 
 export function matchesRequest(product, query) {
   const requested = presentationTokens(query);
+  if (requested.some(term => /^\d+(?:\.\d+)?ml$/.test(term)) && bottleVolumeConflict(product)) return false;
   const fields = [product.name, product.filters?.['Forma farmacêutica'], product.details?.quantidade,
     ...(product.details?.dosageList ?? [])];
   const route = product.filters?.['Via de administração'];
@@ -91,6 +110,7 @@ export function matchesRequest(product, query) {
 }
 
 export function matchesLabeledDropRequest(row,query) {
+  if (bottleVolumeConflict(row)) return false;
   const [form,route] = [row.facts?.['Forma Farmacêutica'] ?? row.facts?.Apresentação, row.facts?.['Forma de Administração']];
   const asProduct = name => ({name,filters:{'Forma farmacêutica':form,'Via de administração':route}});
   if (/\b(?:kit|brinde|gratis|injet[a-z]*|ampolas?|comprimidos?|capsulas?)\b/.test(normalize([row.name, row.itemName, form].join(' ')))) return false;

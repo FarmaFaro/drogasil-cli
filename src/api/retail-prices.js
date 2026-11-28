@@ -2,7 +2,7 @@ import { searchProducts, getProductsBySku } from './algolia.js';
 import { medicationType, productInfo } from './product-info.js';
 import { readStorefront } from './storefront.js';
 import { compareProducts, normalizeOrigin } from './compare.js';
-import { documentedSublingual } from './presentation-label.js';
+import { bottleVolumeConflict, documentedSublingual } from './presentation-label.js';
 import { consistentPackCount } from './counted-pack.js';
 
 const norm = text => String(text ?? '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
@@ -28,6 +28,7 @@ function dimensions(title) {
 export function samePack(anchor, row) {
   if (!validBarcode(anchor.gtin) || anchor.gtin !== row.gtin) return false;
   for (const product of [anchor, row]) {
+    if (bottleVolumeConflict(product)) return false;
     const quantity = product.facts?.Quantidade ?? product.details?.quantidade ?? product.packageQuantities;
     if (![product.name, product.itemName].every(title => consistentPackCount(title, quantity))) return false;
   }
@@ -78,6 +79,12 @@ export async function compareRetailPrices(input, { zipcode, coordinates, retaile
   let anchor = hit ? { ...reference(hit), retailer: 'Drogasil' } : null;
   if (anchor && !validBarcode(anchor.gtin)) return { status: 'missing_gtin', reference:anchor };
   const verifiedOffers = [], onlineOffers = [], checked = [], issues = [];
+  const referenceConflict = hit && bottleVolumeConflict(hit);
+  if (referenceConflict) {
+    if (includeDrogasil) checked.push({retailer:'Drogasil', status:'presentation_unconfirmed'});
+    return { status:'presentation_unconfirmed', reference:anchor, verifiedOffers, onlineOffers, checkedRetailers:checked,
+      issues:[{retailer:'Drogasil', status:'conflicting_bottle_volume', ...referenceConflict}] };
+  }
   if (includeDrogasil && !hit) checked.push({ retailer: 'Drogasil', status: catalogFailed ? 'source_failed' : 'no_exact_match' });
   else if (includeDrogasil) try {
     const { snapshot } = await readStorefront(hit,query);
@@ -94,6 +101,14 @@ export async function compareRetailPrices(input, { zipcode, coordinates, retaile
         continue;
       }
       const candidates = await provider.byGtin(anchor?.gtin ?? query);
+      for (const candidate of candidates) {
+        if (candidate.gtin !== (anchor?.gtin ?? query)) continue;
+        const conflict = bottleVolumeConflict(candidate);
+        if (conflict && !issues.some(issue => issue.retailer === provider.name && issue.status === 'conflicting_bottle_volume' && issue.sku === candidate.sku)) {
+          issues.push({retailer:provider.name, sku:candidate.sku, status:'conflicting_bottle_volume', ...conflict,
+            productUrl:candidate.productUrl});
+        }
+      }
       if (!anchor) {
         const row = candidates.find(candidate => candidate.gtin === query && samePack(candidate, candidate));
         if (row) anchor = { retailer: provider.name, sku: row.sku, gtin: row.gtin, name: row.name, itemName: row.itemName,
@@ -130,7 +145,8 @@ export async function compareRetailPrices(input, { zipcode, coordinates, retaile
   verifiedOffers.sort((a,b)=>a.currentPrice-b.currentPrice || a.retailer.localeCompare(b.retailer));
   onlineOffers.sort((a,b) => (a.currentPrice ?? Infinity) - (b.currentPrice ?? Infinity) ||
     a.retailer.localeCompare(b.retailer));
-  if (!anchor) return { status: 'no_reference', verifiedOffers, onlineOffers, checkedRetailers: checked, issues };
+  if (!anchor) return { status: issues.some(issue => issue.status === 'conflicting_bottle_volume') ? 'presentation_unconfirmed' : 'no_reference',
+    verifiedOffers, onlineOffers, checkedRetailers: checked, issues };
   const genericOptions = [];
   if (includeGenerics && !hit) issues.push({ retailer: 'Drogasil', status: 'generic_reference_unavailable' });
   if (includeGenerics && hit) try {
@@ -141,5 +157,5 @@ export async function compareRetailPrices(input, { zipcode, coordinates, retaile
     }
   } catch { issues.push({ retailer: 'Drogasil', status: 'generic_lookup_failed' }); }
   return { status:'matched', reference:anchor, verifiedOffers, onlineOffers, genericOptions, checkedRetailers:checked, issues,
-    conditions:'Anonymous prices for one pack. Delivery fees and personalized discounts are excluded. Online-only prices have no verified local quote.' };
+    conditions:'Online prices were observed for one pack without a selected location. A storefront with a saved postcode can display a different price. Delivery fees and personalized discounts are excluded.' };
 }
