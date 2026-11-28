@@ -14,13 +14,15 @@ Assessment of the November 2026 snapshot. The Actor collects anonymous storefron
 
 ## Implemented coverage
 
-| Capability | Implementation on main | Verification |
+| Capability | Implementation in this revision | Verification |
 |---|---|---|
 | Search and deduplication | Ordered queries, pagination, attribution to the first matching query, 1,000 unique SKUs per run | A synthetic 10-query run included overlapping pages and reached 1,000 unique rows. The authenticated MCP also collected and read a live two-product run. |
 | Actor dataset fields | SKU, name, brand, categories and path, product URL, current and list prices, discount, currency, stock signal, in-stock flag, search query, source URL and observation time | Thirty storefront pages produced matching advertised selling prices. Source fields that were missing remained unknown. |
 | Persistent results and exports | SQLite run IDs, bounded reads, terminal status and JSON, CSV and XLSX export | Partial-failure tests preserve earlier records. The export check read back a live dataset in each format. |
-| Scheduling and integrations | A systemd timer or cron can launch the collector. An HTTPS webhook delivers the saved dataset to a workflow receiver. Sheets can import the spreadsheet exports. | A hosted Make workflow processed a scheduled redelivery of two live products. The entire payload matched the saved dataset and the retry kept its idempotency key. A separate Google Sheets import preserved 48 cells. Hosted Zapier delivery and scheduled writes into a Google Sheet remain unverified. |
+| Scheduling and integrations | A systemd timer or cron can launch the collector. An HTTPS webhook delivers the saved dataset to a workflow receiver. Sheets can import the spreadsheet exports. | A hosted Make workflow processed a scheduled redelivery of two live products. The entire payload matched the saved dataset and the retry kept its idempotency key. A separate Google Sheets import preserved 48 cells. |
 | Additional pharmacy workflows | Compare equivalent presentations, check branch quantities, plan purchases and compare identical packs across chains at a supplied location | The shared-pack pilot confirmed 25 matching presentations at two locations. The earlier pilot checked one shared pack in every state capital and five interior cities. The current Farmácias BR plugin covers Drogasil, Pague Menos and Drogaria São Paulo. |
+
+The Actor lists Zapier as a destination through Apify’s platform integrations. Apify’s general connector can react to a finished run and fetch its dataset. Testing a specific automation in a user account is optional for the collector comparison. [Actor integration notes](https://apify.com/automation-lab/drogasil-pharmacy-products-prices#integrations-and-recurring-snapshots) · [Apify connector for Zapier](https://docs.apify.com/integrations/zapier)
 
 The original benchmark used the Actor's public schema. A paid run comparing row-by-row results and throughput against the Actor remains unmeasured. The hosted Apify platform also provides its own scheduler and dataset UI. Our deployment exposes the CLI, API and MCP for these workflows.
 
@@ -29,6 +31,8 @@ The original benchmark used the Actor's public schema. A paid run comparing row-
 ## Comparing the two collectors
 
 On November 28, 2026 the public CLI collected eight products in 24.9 seconds on the test Mac. The input in `scripts/benchmark/actor-input.json` starts with two searches that both returned the same Pratium pack, then broadens to paracetamol. Across three search pages the collector scanned nine rows, saved eight distinct products, downloaded eight product pages (5,911,059 bytes of HTML) and attributed Pratium to its first search. Each product had a selling price, list price and online stock signal. Four had a source discount percentage. The Actor documents batched pricing. Its elapsed time and billed events for this input still require an observed run. [Actor collection and metrics](https://apify.com/automation-lab/drogasil-pharmacy-products-prices)
+
+Repeating the same input with the collector code deployed in Farmácias BR 0.5.49 returned eight unique products in 21.4 seconds. Three search requests and eight product requests completed with zero retries. The product pages transferred 770,037 bytes and decoded to 5,973,198 bytes. These measurements describe the local side of the benchmark.
 
 The publisher's example from October 27 and the new snapshot shared one pack. Its identifier, name, brand, categories, category path, product URL, currency and two online availability fields agreed. The published selling/list prices were R$39.98/R$39.98 with a 0% discount. On November 28 the selling/list prices were R$40.00/R$41.24 and the percentage was absent. The source queries, search links and timestamps also differed. A retailer's price can change between observations. This historical check supplies one row of evidence and leaves comparative speed, billing and same-time offer agreement open. [Published row](https://apify.com/automation-lab/drogasil-pharmacy-products-prices#example-output) · [Drogasil product](https://www.drogasil.com.br/pratium-140mg-gotas-frasco-15ml.html)
 
