@@ -89,6 +89,35 @@ test('deduplication, partial failures and page offsets survive independent reads
     return sources.read(hit,q);
   } });
   assert.deepEqual([partial.state,partial.count,partial.error],['failed',1,'Upstream unavailable']);
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const cli = fileURLToPath(new URL('../bin/drogasil.js',import.meta.url));
+  const invoke = (action, id, ...args) => spawnSync(process.execPath,[cli,'snapshot',action,id,...args]);
+  for (const format of ['csv','xlsx']) {
+    const page = invoke('read',partial.runId,'--format',format);
+    assert.equal(page.status,0,page.stderr.toString());
+    assert.deepEqual(JSON.parse(page.stderr),{state:'failed',error:'Upstream unavailable',offset:0,nextOffset:null,count:1,returned:1});
+    if (format === 'csv') {
+      assert.deepEqual(page.stdout.toString().trimEnd().split(/\r?\n/),['sku,searchQuery','11,first']);
+    } else {
+      const cells = spawnSync('python3',['-c',`
+import io, json, sys, zipfile, xml.etree.ElementTree as ET
+with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as book:
+    root = ET.fromstring(book.read('xl/worksheets/sheet1.xml'))
+    print(json.dumps([[''.join(cell.itertext()) for cell in row] for row in root.findall('.//{*}row')]))
+`],{input:page.stdout});
+      assert.equal(cells.status,0,cells.stderr.toString());
+      assert.deepEqual(JSON.parse(cells.stdout),[['sku','searchQuery'],['11','first']]);
+    }
+    const full = invoke('export',partial.runId,'--format',format);
+    assert.equal(full.status,2);
+    assert.equal(full.stdout.length,0);
+  }
+  const slice = invoke('read',result.runId,'--offset','1','--limit','1','--format','csv');
+  assert.equal(slice.status,0,slice.stderr.toString());
+  assert.equal(JSON.parse(slice.stderr).nextOffset,2);
+  assert.deepEqual(slice.stdout.toString().trimEnd().split(/\r?\n/),['sku,searchQuery','22,first']);
+  assert.equal(invoke('read',partial.runId,'--format','pdf').status,1);
   await assert.rejects(collectSnapshot([''],{}),TypeError);
 });
 
