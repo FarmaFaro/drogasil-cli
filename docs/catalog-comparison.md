@@ -1,6 +1,8 @@
 # Drogasil and the Apify Drogasil Product Prices Scraper
 
-Assessment of the November 2026 snapshot. The Actor collects anonymous storefront offers. The Drogasil plugin resolves medication presentations and retrieves participating branches' reported stock. The two workflows answer different questions.
+The product comparison follows a shopper from a medication name to a purchase decision. Can they identify the exact pack, compare the advertised price and its conditions, and find a store that can supply it? For a basket, can they see the cost and stops for the same items? Those outcomes determine which competitor features matter to Farmácias BR.
+
+The November 2026 catalog benchmarks below document earlier engineering work. Bulk export capacity, automation integrations and a paid head-to-head collection benchmark are outside the shopping release criteria.
 
 | Task | Apify Actor | Drogasil plugin at revision 76e373f |
 |---|---|---|
