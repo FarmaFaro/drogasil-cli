@@ -115,6 +115,9 @@ test('pack facts with conflicting manufacturer evidence are kept apart from veri
   assert.equal(uncertain.prescription.required,true);
   assert.equal(uncertain.prescription.retained,false);
   const rendered = renderInfoResult(results[0],'Rede');
+  assert.match(rendered,/Apresentações não confirmadas no catálogo de Rede\nExemplo 30 cápsulas/);
+  const mixed = renderInfoResult({...results[0],products:[medicationCard({name:'Outro pacote'})]},'Rede');
+  assert.match(mixed,/Catálogo Rede\nOutro pacote[\s\S]*Apresentações não confirmadas no catálogo de Rede\nExemplo 30 cápsulas/);
   assert.match(rendered,/Fabricante não confirmado.*Empresa A e Empresa B/);
   assert.ok(claims.every(claim => rendered.includes(claim.url)));
   assert.equal(infoExitCode(results),2);
@@ -133,6 +136,8 @@ test('national presentations count as matches when the retailer has no products'
     {search: async () => []}, async () => ({results:[{brazil:{presentations:[{name:'Exemplo'}]}}]}));
   assert.equal(results[0].status, 'matches');
   assert.equal(results[0].catalogStatus, 'no_match');
+  const {renderInfoResult} = await import('../src/commands/info-result.js');
+  assert.match(renderInfoResult(results[0],'Rede'),/Exemplo\nNenhuma apresentação encontrada no catálogo de Rede/);
   assert.deepEqual(results[0].products, []);
 });
 

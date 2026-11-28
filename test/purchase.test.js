@@ -262,8 +262,9 @@ test('counter output preserves an unresolved pack and accepts a numeric selectio
   assert.match(text,/frasco de 30 mL[\s\S]*catálogo consultado[\s\S]*estoque.*sem confirmação/i);
   assert.doesNotMatch(text,/SKU|8765432|sem estoque/i);
   const ambiguous={...table,query:'8765432',status:'presentation_options',candidates:[
-    {sku:'8765432',name:'Produto 20 mL',type:'Genérico'},{sku:'11223344',name:'Produto 30 mL',type:'Genérico'}]};
+    {sku:'8765432',name:'Produto 30 mL',type:'Genérico'},{sku:'11223344',name:'Produto 30 mL',type:'Genérico'}]};
   const choices=renderPurchase({...result,tables:[ambiguous]});
-  assert.match(choices,/Qual apresentação\?[\s\S]*Produto 20 mL[\s\S]*Produto 30 mL/);
-  assert.doesNotMatch(choices,/8765432|11223344|SKU/);
+  assert.match(choices,/Qual apresentação\?[\s\S]*SKU/);
+  for (const candidate of ambiguous.candidates)
+    assert.ok(choices.split('\n').some(line => line.includes(candidate.name) && line.includes(candidate.sku)));
 });

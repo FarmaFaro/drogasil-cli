@@ -93,7 +93,7 @@ export function renderPurchase(result) {
     showNotes(false);
     const notice = purchaseCatalogNotice(t);
     if (notice) out.push(notice);
-    if (t.candidates?.length) out.push(table(['Medicamento', 'Tipo'], t.candidates.map(p => [p.name, p.type])));
+    if (t.candidates?.length) out.push(table(['Medicamento', 'Tipo', 'SKU'], t.candidates.map(p => [p.name, p.type, p.sku])));
     if (t.nameCandidates?.length) out.push(t.nameCandidates.join(', '));
     if (t.missingFields) out.push('Equivalência não verificada. Campos ausentes: ' + t.missingFields.join(', '));
     if (t.needsSelection) out.push('Escolha uma apresentação para o plano.');
