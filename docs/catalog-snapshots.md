@@ -46,3 +46,9 @@ In a November 28 check, two consecutive searches shared two of their first three
 The [capacity check](../mcp/checks/snapshot-capacity.mjs) runs with the MCP test suite. Ten overlapping fixture searches fill a single 1,000-product collection. It reads the saved rows through the stdio MCP, exports them with the CLI and verifies all rows and fields in JSON, CSV and XLSX. This covers the collection limit independently of live storefront ranking.
 
 In a separate November 28 test, the CLI exported three live hygiene products to XLSX. Importing that file as a native Google Sheet preserved all 16 headers and all 48 data cells against the CLI JSON, including numeric prices, text identifiers, booleans, category lists encoded as text, and two blank discounts. This verifies file import. Scheduled delivery into a particular Google account through Make or Zapier requires a configured workflow.
+
+### Make delivery
+
+Create a scenario with a **Custom webhook** trigger. Set `DROGASIL_WEBHOOK_URL` in the sender's private environment and send a small collection while Make is learning the fields. Map `runId` and `count` into a **Webhook response** with status 200, then activate the scenario. The `records` array holds the products. To verify redelivery, schedule the command above with `--run-id` and check the execution in Make.
+
+In a live test with two hygiene products, Make accepted the first collection as its sample. A one-shot timer on the collection host then resent that saved run. Make completed both modules in one automatic execution. Both deliveries carried the same `Idempotency-Key`. Their full parsed JSON payloads, including prices, timestamps and collection statistics, matched the stored run when hashed with sorted object keys. The test scenario was disabled afterward.
