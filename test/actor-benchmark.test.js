@@ -141,7 +141,7 @@ test('reads an existing Actor run in bounded pages and retains its observed even
   for (const [submitted,form,supported] of [
     [{maxItems:115},'omitted',true], [{searchQueries:[]},'empty_array',false],
     [{searchQueries:['  ']},'contains_blank',false], [{searchQueries:'A'},'invalid_type',false],
-    [null,'unavailable',null],
+    [{searchQueries:['A'],unexpectedField:'x'},'supplied',false], [null,'unavailable',null],
   ]) {
     const loaded=await actorRun('run1',path=>path.endsWith('/records/INPUT') ? submitted : read(path));
     assert.equal(loaded.queryInput,form);
@@ -153,7 +153,6 @@ test('reads an existing Actor run in bounded pages and retains its observed even
     assert.equal(report.paired,false);
     if (!supported) assert.equal(report.sameInput,null);
   }
-  await assert.rejects(actorRun('run1',p=>p.endsWith('/records/INPUT')?{unexpectedField:'x'}:read(p)),/Unexpected Actor input/);
   await assert.rejects(actorRun('run1',p=>p.includes('offset=100')?[]:read(p)),/Incomplete dataset read/);
   await assert.rejects(actorRun('run1',p=>p==='actor-runs/run1'?{data:{actId:'other'}}:read(p)),/different Actor/);
   await assert.rejects(actorRun('run1',p=>p==='actor-runs/run1'?{data:{actId:'actor1',status:'RUNNING'}}:read(p)),/still active/);
@@ -200,4 +199,12 @@ test('refreshes a newly finished Actor run once and reports the latest billing o
   let seen=0;
   await assert.rejects(actorRun('test1',(path,label)=>label==='Run metadata'
     ? {data:++seen===1 ? base : {...base,status:'RUNNING'}} : read(path,label),wait),/still active/);
+});
+
+test('retains the failure reason and partial row count in the local summary',()=>{
+  const failed={...local,status:'failed',error:'Storefront unavailable'};
+  const report=compare(failed,actor);
+  assert.equal(report.local.error,failed.error);
+  assert.equal(report.local.rows,failed.records.length);
+  assert.equal(report.paired,false);
 });

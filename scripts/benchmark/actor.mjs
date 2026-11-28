@@ -11,7 +11,7 @@ const jsonFile = async path => JSON.parse(await readFile(path,'utf8'));
 
 function request(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
-      Object.keys(input).some(key=>!['searchQueries','maxItems'].includes(key))) throw Error('Unexpected Actor input');
+      Object.keys(input).some(key=>!['searchQueries','maxItems'].includes(key))) throw new RangeError('Unexpected Actor input');
   const {searchQueries=['paracetamol'],maxItems=20} = input;
   if (!Array.isArray(searchQueries) || searchQueries.length < 1 || searchQueries.length > 10 ||
       searchQueries.some(q=>typeof q !== 'string' || !q.trim() || q.trim().length > 150) ||
@@ -40,10 +40,9 @@ function inputEvidence(input) {
 async function local(input) {
   const {searchQueries,maxItems} = request(input);
   const run = await collectSnapshot(searchQueries,{maxItems});
-  const finishedAt = new Date().toISOString();
   const page = await readSnapshot(run.runId,{limit:maxItems});
   if (page.records.length !== page.count) throw Error('Incomplete local dataset read');
-  return {source:'drogasil-cli',input,status:page.state,startedAt:page.startedAt,finishedAt,
+  return {source:'drogasil-cli',input,status:page.state,startedAt:page.startedAt,finishedAt:run.finishedAt,
     error:page.error,work:page.stats,records:page.records};
 }
 
@@ -198,7 +197,7 @@ export function compare(localDataset,actorDataset) {
     finishedAt:run.finishedAt ?? null,elapsedMs:time?.elapsedMs ?? null,
     rowsPerSecond:time?.elapsedMs > 0 ? run.records.length*1000/time.elapsedMs : null,
     fieldCoverage:fieldCoverage(run.records),work:run.work ?? null});
-  return {paired,sameInput:sameInput ?? null,windowsOverlap:overlap,local:summarize(local,a,aTime),
+  return {paired,sameInput:sameInput ?? null,windowsOverlap:overlap,local:{...summarize(local,a,aTime),error:local.error ?? null},
     actor:{...summarize(actor,b,bTime),queryInput:actor.queryInput ?? null,locallySupported:actor.locallySupported ?? null,
       build:actor.build ?? null,chargedEventCounts:actor.chargedEventCounts ?? null,
       accountedChargedEventCounts:actor.accountedChargedEventCounts ?? null,eventUsage:actor.eventUsage ?? null,

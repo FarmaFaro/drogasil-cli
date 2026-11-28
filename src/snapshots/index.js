@@ -137,5 +137,6 @@ export async function collectSnapshot(queries = [DEFAULT_SNAPSHOT_QUERY], { maxI
     return { runId: id, state: 'running' };
   }
   await pending;
-  return readSnapshot(id);
+  const finishedAt = new Date().toISOString();
+  return { ...await readSnapshot(id), finishedAt };
 }
