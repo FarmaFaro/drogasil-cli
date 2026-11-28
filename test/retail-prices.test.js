@@ -78,8 +78,30 @@ test('shared coordinates rank only prices verified for that origin', async t => 
   assert.deepEqual(result.verifiedOffers.map(offer => offer.retailer), ['B','A']);
   assert.deepEqual(result.onlineOffers.map(offer => [offer.currentPrice, offer.priceScope]), [[15,'anonymous_online']]);
   assert.equal(result.issues[0].status, 'location_scope_mismatch');
-  for (const invalid of [{}, {zipcode:'01001000',coordinates}, {coordinates:{latitude:3}},
+  for (const invalid of [{zipcode:'01001000',coordinates}, {coordinates:{}}, {coordinates:{latitude:3}},
     {coordinates:{latitude:-91,longitude:0}}]) {
     await assert.rejects(compareRetailPrices(row.gtin,{...invalid,retailers:[]}));
   }
+});
+
+test('price-only comparisons rank exact online packs without calling a local service', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({results:[{hits:[]}]}));
+  const gtin = '7899547543766';
+  const name = 'Exemplo 750 mg 20 comprimidos';
+  const localCalls = [];
+  function provider(retailer, currentPrice) {
+    return {name:retailer, serves:() => localCalls.push('directory'), local:() => localCalls.push('checkout'),
+      byGtin:async () => [
+        {retailer, gtin, name, sku:'2', priceScope:'anonymous_online', currentPrice},
+        {retailer, gtin, name:'Exemplo 750 mg 10 comprimidos', sku:'3', currentPrice:1},
+      ]};
+  }
+  const result = await compareRetailPrices(gtin, {includeDrogasil:false,
+    retailers:[provider('B',14), provider('C',null), provider('A',8)]});
+  assert.deepEqual(localCalls,[]);
+  assert.deepEqual(result.verifiedOffers,[]);
+  assert.deepEqual(result.onlineOffers.map(o => [o.retailer,o.currentPrice,o.fulfillment]),[
+    ['A',8,[]], ['B',14,[]], ['C',null,[]],
+  ]);
+  assert.ok(result.checkedRetailers.every(r => r.status === 'online_only'));
 });

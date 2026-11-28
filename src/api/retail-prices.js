@@ -50,10 +50,10 @@ function reference(p) { return { ...productInfo(p), gtin: String(p.eanCode ?? ''
 export async function compareRetailPrices(input, { zipcode, coordinates, retailers, includeGenerics = false, includeDrogasil = true }) {
   const query = String(input).trim();
   if (zipcode != null && coordinates != null) throw new TypeError('Informe apenas uma origem');
-  const normalized = normalizeOrigin(zipcode != null ? { zipcode } :
-    { latitude: coordinates?.latitude, longitude: coordinates?.longitude });
-  const origin = normalized.zipcode ?? normalized;
-  const localPriceScope = normalized.zipcode ? 'verified_for_cep' : 'verified_for_coordinates';
+  const location = coordinates == null ? null : { latitude: coordinates.latitude, longitude: coordinates.longitude };
+  const normalized = normalizeOrigin(zipcode == null ? location : { zipcode });
+  const origin = normalized?.zipcode ?? normalized;
+  const localPriceScope = zipcode != null ? 'verified_for_cep' : 'verified_for_coordinates';
   const exactGtin = validBarcode(query);
   let hits, catalogFailed = false;
   if (exactGtin) {
@@ -82,13 +82,14 @@ export async function compareRetailPrices(input, { zipcode, coordinates, retaile
   else if (includeDrogasil) try {
     const { snapshot } = await readStorefront(hit,query);
     onlineOffers.push({ retailer:'Drogasil', sku:anchor.sku, gtin:anchor.gtin, name:anchor.name, seller:snapshot.seller,
-      currentPrice:snapshot.currentPrice,listPrice:snapshot.listPrice,inStock:snapshot.inStock, currency:'BRL', type:anchor.type,
+      currentPrice:snapshot.currentPrice,listPrice:snapshot.listPrice,discountPercentage:snapshot.discountPercentage,
+      inStock:snapshot.inStock, currency:'BRL', type:anchor.type,
       productUrl:snapshot.productUrl, observedAt:snapshot.scrapedAt, priceScope:'anonymous_online' });
     checked.push({ retailer:'Drogasil', status:'online_only' });
   } catch { checked.push({ retailer:'Drogasil',status:'source_failed' }); }
   for (const provider of retailers) {
     try {
-      if (provider.serves && !await provider.serves(origin)) {
+      if (origin && provider.serves && !await provider.serves(origin)) {
         checked.push({ retailer: provider.name, status: 'outside_local_directory' });
         continue;
       }
@@ -102,8 +103,10 @@ export async function compareRetailPrices(input, { zipcode, coordinates, retaile
       let verified = 0;
       for (const row of matched) {
         let offer = row;
-        try { offer = await provider.local(row,origin); }
-        catch { issues.push({ retailer:provider.name, sku:row.sku, status:'location_lookup_failed' }); }
+        if (origin) {
+          try { offer = await provider.local(row,origin); }
+          catch { issues.push({ retailer:provider.name, sku:row.sku, status:'location_lookup_failed' }); }
+        }
         if (['verified_for_coordinates', 'verified_for_cep'].includes(offer.priceScope) && offer.priceScope !== localPriceScope) {
           issues.push({ retailer:provider.name, sku:row.sku, status:'location_scope_mismatch' });
           offer = row;
@@ -116,7 +119,7 @@ export async function compareRetailPrices(input, { zipcode, coordinates, retaile
             channel, service, feeBRL, ...(channel === 'pickup-in-point' && { pickupPointId, branch, address }),
           })),
         };
-        if (offer.priceScope === localPriceScope && Number.isFinite(offer.currentPrice)) {
+        if (origin && offer.priceScope === localPriceScope && Number.isFinite(offer.currentPrice)) {
           verifiedOffers.push(entry); verified++;
         } else onlineOffers.push(entry);
       }
@@ -125,6 +128,8 @@ export async function compareRetailPrices(input, { zipcode, coordinates, retaile
     } catch { checked.push({ retailer:provider.name,status:'source_failed' }); }
   }
   verifiedOffers.sort((a,b)=>a.currentPrice-b.currentPrice || a.retailer.localeCompare(b.retailer));
+  onlineOffers.sort((a,b) => (a.currentPrice ?? Infinity) - (b.currentPrice ?? Infinity) ||
+    a.retailer.localeCompare(b.retailer));
   if (!anchor) return { status: 'no_reference', verifiedOffers, onlineOffers, checkedRetailers: checked, issues };
   const genericOptions = [];
   if (includeGenerics && !hit) issues.push({ retailer: 'Drogasil', status: 'generic_reference_unavailable' });
