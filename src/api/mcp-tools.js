@@ -78,7 +78,7 @@ export function registerDrogasilTools(server, z, retailers) {
         ...productInfo(product), storeId: product.storeId, stockStatus: product.stockStatus, stores: product.stores?.map(store => storeInfo(store, store.quantity)),
       })) };
     });
-  tool('compare_pharmacy_prices', 'Compare the same exact pack across participating retailers. Supply a name, Drogasil SKU or GTIN and the shared CEP or latitude/longitude pair. Rank only verified local offers. Online-only prices and optional matching generics are separate.',
+  tool('compare_pharmacy_prices', 'Compare prices for the same pack across participating retailers. For online prices alone, use the medication name and omit location. With a shared CEP or coordinates, compare local quotes separately. Online prices and published discounts apply to the storefront. Pickup and branch stock require local evidence.',
     { query, zipcode: z.string().regex(/^\d{5}-?\d{3}$/).optional(), coordinates: coordinates.optional(), includeGenerics: z.boolean().default(false) },
     ({ query, ...options }) => compareRetailPrices(query, { ...options, retailers }));
   server.registerTool('collect_catalog_snapshot', {
