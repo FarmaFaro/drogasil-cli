@@ -67,7 +67,7 @@ export async function fetchStorefrontPage(url, onResponseBytes) {
     }
     return body.toString('utf8');
   } catch (error) {
-    if ([5, 6, 7, 18, 28, 52, 55, 56].includes(error.code))
+    if ([5, 6, 7, 18, 28, 52, 55, 56, 92].includes(error.code))
       throw new NetworkError(url, new Error('curl transport error ' + error.code), 20000);
     // A curl error can include response headers or a partial page.
     if (error.cmd) throw new Error('Product page download failed (' + error.code + ')');
