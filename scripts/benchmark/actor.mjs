@@ -44,7 +44,7 @@ async function local(input) {
   const page = await readSnapshot(run.runId,{limit:maxItems});
   if (page.records.length !== page.count) throw Error('Incomplete local dataset read');
   return {source:'drogasil-cli',input,status:page.state,startedAt:page.startedAt,finishedAt,
-    work:page.stats,records:page.records};
+    error:page.error,work:page.stats,records:page.records};
 }
 
 async function get(url,label,optional=false) {
@@ -221,6 +221,10 @@ async function main([action,first,second,...extra]) {
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  try {console.log(JSON.stringify(await main(process.argv.slice(2)),null,2));}
+  try {
+    const result = await main(process.argv.slice(2));
+    console.log(JSON.stringify(result,null,2));
+    if (process.argv[2] === 'collect' && result.status === 'failed') process.exitCode = 2;
+  }
   catch (err) {console.error(err.message); process.exitCode=1;}
 }

@@ -1,5 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {compare} from '../scripts/benchmark/actor.mjs';
 
 const shared = {startedAt:'2026-11-01T12:00:00Z',finishedAt:'2026-11-01T12:00:10Z',input:{searchQueries:['A','B'],maxItems:8}};
@@ -11,6 +16,29 @@ const actor = {...shared,source:'apify-run',status:'SUCCEEDED',records:[
   {sku:'02',searchQuery:'A',currentPrice:18},
   {sku:'01',searchQuery:'A',currentPrice:null,listPrice:null,inStock:false},
 ]};
+
+test('collect distinguishes a failed catalog response from a successful empty search',async t=>{
+  const dir = await mkdtemp(join(tmpdir(),'drogasil-benchmark-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const input = join(dir,'input.json');
+  await writeFile(input,JSON.stringify({searchQueries:['fixture']}));
+  const script = fileURLToPath(new URL('../scripts/benchmark/actor.mjs',import.meta.url));
+  for (const fixture of [
+    {result:{hits:[],nbPages:0},exit:0,status:'succeeded',error:null},
+    {result:{},exit:2,status:'failed',error:'Unexpected catalog search response'},
+  ]) {
+    const mock = join(dir,'catalog.mjs');
+    await writeFile(mock,'globalThis.fetch = async () => Response.json('+JSON.stringify({results:[fixture.result]})+');');
+    const run = spawnSync(process.execPath,['--import',mock,script,'collect',input],{
+      env:{...process.env,DROGASIL_SNAPSHOT_DB:join(dir,'fixture.sqlite')},encoding:'utf8',
+    });
+    assert.equal(run.status,fixture.exit,run.stderr);
+    const report = JSON.parse(run.stdout);
+    assert.equal(report.status,fixture.status);
+    assert.equal(report.error,fixture.error);
+    assert.deepEqual(report.records,[]);
+  }
+});
 
 test('paired timing is independent of row order, equality and billing evidence',()=>{
   const r=compare(local,actor);

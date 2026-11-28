@@ -44,6 +44,8 @@ node scripts/benchmark/actor.mjs read-actor "$APIFY_RUN_ID" > "$BENCH_DIR/actor.
 node scripts/benchmark/actor.mjs compare "$BENCH_DIR/local.json" "$BENCH_DIR/actor.json" > "$BENCH_DIR/report.json"
 ```
 
+A successful search with zero results exits with code 0. If local collection fails, `collect` exits with code 2 and still writes the reason and any rows already saved to the local JSON file.
+
 The same `compare` command accepts a full CLI JSON export and the Actor's downloaded JSON dataset directly, in that order. Each product's `observations` entry includes both timestamps, their signed difference in milliseconds and the values of each changed field. Files without run metadata can establish product overlap and field agreement. They leave billing, run timing and input equivalence unknown. Use a complete Drogasil dataset on each side. Partial pages and records from other retailers are rejected.
 
 For completed Actor runs, `actor.queryInput` distinguishes omitted search terms, an empty array and a list containing blank terms. `actor.locallySupported` reports whether our collector accepts that input. A run with unsupported input retains its outcome, dataset and reported charges for inspection. Its input equivalence stays unknown.
