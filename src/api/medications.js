@@ -1,29 +1,37 @@
 import { medicationFacets, searchProducts } from './algolia.js';
+import { dcbNames, internationalNames } from './dcb.js';
 
-const aliases = new Map(Object.entries({
-  morphine: 'morfina', morphina: 'morfina', acetaminophen: 'paracetamol', metamizole: 'dipirona',
-  metamizol: 'dipirona', metformin: 'metformina', metimorfina: 'metformina', amoxicillin: 'amoxicilina',
-  amoxilina: 'amoxicilina', dimenidrato: 'dimenidrinato', dimenhydrinate: 'dimenidrinato',
-  glicasida: 'gliclazida', glicazida: 'gliclazida', gliclazide: 'gliclazida',
-  clonazepan: 'clonazepam', monjauro: 'mounjaro', frantal: 'frontal', ibuprofen: 'ibuprofeno',
-  amitriptyline: 'amitriptilina', nortriptyline: 'nortriptilina',
-}));
 export const fold = text => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 const phonetic = text => text.replace(/ph/g, 'f').replace(/z/g, 's').replace(/n$/, 'm').replace(/(.)\1/g, '$1');
-const qualifiers = new Set('cloridrato sulfato sodico sodica potassico potassica calcio monoidratada monoidratado diidratado pentaidratado acetato citrato fosfato brometo maleato nitrato anidro anidra'.split(' '));
+const qualifiers = new Set('cloridrato sulfato sodico sodica potassico potassica calcio monoidratada monoidratado diidratado pentaidratado acetato citrato fosfato brometo maleato nitrato tartarato hemitartarato anidro anidra'.split(' '));
 
 function add(map, key, value) {
   if (!map.has(key)) map.set(key, new Set());
   map.get(key).add(value);
+}
+
+function transposedOfficialNames(word) {
+  const candidates = new Set();
+  for (let i = 1; i < word.length; i++) {
+    if (word[i - 1] === word[i]) continue;
+    const candidate = word.slice(0,i - 1) + word[i] + word[i - 1] + word.slice(i + 1);
+    if (dcbNames.has(candidate)) candidates.add(candidate);
+  }
+  return [...candidates];
 }
 export function nameIndex([ingredients, brands]) {
   const ingredient = new Map(), brand = new Map();
   for (const value of ingredients) {
     const full = fold(value);
     add(ingredient, full, value);
+    if (internationalNames.has(full)) add(ingredient, internationalNames.get(full), value);
+    // Keep the retailer's complete salt in the search filter. Index the base
+    // as an additional spelling only if the official list contains that name.
+    const base = full.replace(/^(?:oxalato|bromidrato) de | calcic[oa]$/g, '');
+    if (base !== full && dcbNames.has(base)) add(ingredient, base, value);
     const words = full.split(/\s+/).filter(word => !['de', 'do', 'da'].includes(word) && !qualifiers.has(word)
       && !/^(mono|di|tri|tetra|penta|hexa)?-?hidratad[oa]$/.test(word));
-    if (words.length === 1) add(ingredient, aliases.get(words[0]) ?? words[0], value);
+    if (words.length === 1) add(ingredient, words[0], value);
   }
   for (const value of brands) add(brand, fold(value), value);
   return { ingredient, brand };
@@ -54,26 +62,67 @@ export function distance(a, b) {
   }
   return row[b.length];
 }
+function fragmentChoices(typed, names) {
+  if (typed.length < 8) return [];
+  const endings = [];
+  const catalog = new Set([...names.ingredient.keys(), ...names.brand.keys()]);
+  for (const name of new Set([...catalog, ...dcbNames])) {
+    if (!name.endsWith(typed.slice(-6)) || name.length <= typed.length ||
+        name.length > typed.length + 5 || !/^[a-z]+$/.test(name)) continue;
+    const edits = distance(typed, name.slice(-typed.length));
+    if (edits <= 1) endings.push({name, edits, inCatalog:catalog.has(name)});
+  }
+  endings.sort((a,b) => Number(b.inCatalog) - Number(a.inCatalog) || a.edits - b.edits ||
+    a.name.length - b.name.length || a.name.localeCompare(b.name));
+  return endings.slice(0, 7).map(entry => entry.name);
+}
 export function resolveName(query, names) {
   const input = fold(query);
   const tokens = input.split(/\s+/);
   for (let n = tokens.length; n; n--) {
     const prefix = tokens.slice(0, n).join(' ');
     const suffix = tokens.slice(n).join(' ');
-    if (prefix === 'tiptilina') return { status: 'ambiguous', ingredientCandidates: ['amitriptilina', 'nortriptilina'] };
-    let key = aliases.get(prefix) ?? prefix;
-    if (!names.ingredient.has(key) && !names.brand.has(key)) {
+    let key = prefix;
+    if (!names.ingredient.has(key) && !names.brand.has(key) && !dcbNames.has(key)) {
+      key = internationalNames.get(prefix) ?? prefix;
+    }
+    if (!names.ingredient.has(key) && (key !== prefix || !names.brand.has(key))) {
+      if (dcbNames.has(key)) {
+        const canonicalQuery = [key, suffix].filter(Boolean).join(' ');
+        return {kind:'text', suffix:canonicalQuery, ...(key !== prefix && {
+          interpretation:{original:query, interpreted:canonicalQuery},
+        })};
+      }
       if (n !== 1 || !/^[a-z]{5,40}$/.test(key)) continue;
+      // A missing official name must still be available for clarification.
+      // Otherwise a distant in-catalog ingredient could win by default.
+      const swaps = transposedOfficialNames(key);
+      if (swaps.some(name => !names.ingredient.has(name))) {
+        const choices = new Set(swaps);
+        for (const name of [...names.ingredient.keys(), ...names.brand.keys()]) {
+          if (Math.abs(key.length - name.length) <= 1 && distance(key, name) === 1) choices.add(name);
+        }
+        return {status:'ambiguous', nameCandidates:[...choices].sort(), officialSpellingChoice:true};
+      }
       let best = Infinity, found = [];
+      const limit = key.length >= 8 ? 2 : 1;
+      const plausible = [];
+      const sound = phonetic(key);
       for (const word of new Set([...names.ingredient.keys(), ...names.brand.keys()])) {
-        const limit = key.length >= 8 ? 2 : 1;
-        if (Math.abs(word.length - key.length) > limit) continue;
-        const d = distance(phonetic(key), phonetic(word));
+        const lengthGap = Math.abs(word.length - key.length);
+        if (key.length >= 11 && lengthGap <= 3 && word.startsWith(key.slice(0,3)) &&
+            word.endsWith(key.slice(-3)) && distance(key, word) === 3) plausible.push(word);
+        if (lengthGap > limit) continue;
+        const d = distance(sound, phonetic(word));
         if (d > limit || d > best) continue;
         if (d < best) { best = d; found = []; }
         found.push(word);
       }
-      if (!found.length) continue;
+      if (!found.length) {
+        const choices = plausible.length ? plausible.sort() : fragmentChoices(key, names);
+        if (choices.length) return {status:'ambiguous', nameCandidates:choices};
+        continue;
+      }
       if (found.length > 1) return { status: 'ambiguous', nameCandidates: found.sort() };
       key = found[0];
     }

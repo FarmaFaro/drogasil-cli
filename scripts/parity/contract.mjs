@@ -13,7 +13,8 @@ for (const name of Object.keys(COMMANDS).sort()) {
   contract.commands[name] = { flags: Object.fromEntries(flags), ...(command.actions && { actions: command.actions }) };
 }
 registerDrogasilTools({ registerTool(name, { inputSchema }) {
-  contract.tools[name] = Object.keys(inputSchema).sort();
+  const fields = inputSchema instanceof z.ZodObject ? inputSchema.shape : inputSchema;
+  contract.tools[name] = Object.keys(fields).sort();
 } }, z, []);
 if (process.argv.includes('--print')) {
   console.log(JSON.stringify(contract, null, 2));

@@ -25,7 +25,7 @@ Or run in place with `node ./bin/drogasil.js …`.
 | `drogasil product <sku>…` | Algolia | Direct SKU lookup |
 | `drogasil stock <sku> --lat --lon` | GraphQL `getNearbyStockByLatLong` | Nearby stores with stock, nearest first |
 | `drogasil stock <sku> --cep <cep>` | GraphQL `getNearbyStockByZipCode` | Same, from a postal code |
-| `drogasil stores` | GraphQL `stores` | Full store directory with coordinates |
+| `drogasil stores` | GraphQL `stores` | Directory with branch names, published opening hours and contacts. Coordinates sort by straight-line distance. A CEP filters by the neighborhood or city reported by Drogasil |
 
 Every command accepts `--json` for the raw API shape and `--help` for its own usage.
 
@@ -215,3 +215,15 @@ python3 scripts/package-plugin.py --app-id "$DROGASIL_APP_ID" --output /tmp/drog
 [Bulk catalog snapshots, scheduled delivery and spreadsheet exports](docs/catalog-snapshots.md)
 
 The medication-catalog library entry point shares medication name resolution and evidence checks with sibling retailer adapters. It uses the ingredient and brand index plus normalized denominations from the [July 2026 ANVISA DCB workbook](https://bibliotecadigital.anvisa.gov.br/jspui/bitstream/anvisa/21318/1/2-Lista%20DCB%20consolidada%20jul%202026.xlsx). Regenerate the vocabulary with `python3 scripts/build-dcb-names.py workbook.xlsx src/data/dcb-names.txt`.
+
+Foreign ingredient names come from an offline join of the DCB workbook and the FDA's published UNII display names. Both records must share a valid CAS number with a unique identity on each side. Brazilian catalog names and brands take precedence. Spelling corrections use the catalog and DCB vocabulary, and uncertain names go back to the shopper for confirmation. The vocabulary identifies substances only. Retailers supply product presentations, prices and stock.
+
+The July DCB workbook has 12,736 numbered entries. The August 4, 2026 FDA release supplies 10,065 unambiguous links and 9,061 additional search names. Entries with missing or ambiguous identifiers stay unresolved. Rebuild with the [FDA UNII records archive](https://precision.fda.gov/uniisearch/archive/2026-08-04/UNII_Data_20260804.zip) and the workbook linked above.
+
+```sh
+python3 scripts/build-ingredient-names.py workbook.xlsx UNII_Data_20260804.zip src/data/ingredient-names.tsv
+```
+
+Add `--spreadsheet names.csv` to export all DCB rows, original accents, registry identifiers and the matched FDA name. The source SHA-256 digests for this release are `66e33f3bca183c7d86832c0b2374b2017b7546e9abdc387876cc765baa38a21f` (DCB) and `e768525350d17e0eedfa179e62563226e9da0a3d5bda006d27b7b94600a76ee9` (UNII).
+
+[Registered pack comparisons and CMED source](docs/registered-packs.md)

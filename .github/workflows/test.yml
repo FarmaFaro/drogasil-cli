@@ -14,6 +14,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+      - run: python3 scripts/tests/test_ingredient_names.py
       - name: Install the packed library and CLI
         run: |
           tarball=$(npm pack --silent)
@@ -39,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: godely/farmacias-br
-          ref: codex/retailer-parity
+          ref: main
           path: partner-acceptance
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -76,8 +77,8 @@ jobs:
             dsp: main
             flags: ''
           - release: tested
-            pm: af33d023bd24bcfb66a564c4fcec1f2624022180
-            dsp: b2cda63ea79453a25a6563226683e6251c2d4f8c
+            pm: 74054661e0574ccfb415c3b93dc0b3bd6d044905
+            dsp: 8f8962e2c5130cac4f5e655b8ea216f403533272
             flags: --strict
     steps:
       - uses: actions/checkout@v4
