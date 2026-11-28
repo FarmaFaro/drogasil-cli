@@ -31,5 +31,10 @@ for (const kind of ['http', 'stdio']) {
     assert.ok(tools.every(tool => tool.annotations.readOnlyHint === (tool.name !== 'collect_catalog_snapshot')));
     const invalid = await client.callTool({ name: 'compare_products', arguments: { query: 'Example', origin: {} } });
     assert.ok(invalid.isError);
+    const twoOrigins = await client.callTool({ name: 'compare_pharmacy_prices', arguments: {
+      query: 'Example', zipcode: '01001000', coordinates: { latitude: 0, longitude: 0 },
+    } });
+    assert.ok(twoOrigins.isError);
+    assert.match(twoOrigins.content[0].text, /Invalid arguments|Invalid params/i);
   });
 }
