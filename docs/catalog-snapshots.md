@@ -23,15 +23,7 @@ For a narrow result, pass `fields: ["name", "currentPrice"]` to `read_catalog_sn
 | Scheduled delivery | Run scripts/scheduled-snapshot.mjs from cron or a systemd timer. Configure DROGASIL_WEBHOOK_URL with a private HTTPS endpoint for Make, Zapier, or an operator-owned receiver. It receives the saved run and its records. Configure a Google Sheets action in the receiver if needed. |
 | Limitations | Public product-page collection uses one request per SKU with pacing. Feed ranking and upstream changes can alter results. Independently configured third-party destinations require testing with the destination owner's account. |
 
-An hourly cron entry can use `0 * * * * cd /absolute/path/to/checkout && /absolute/path/to/node scripts/scheduled-snapshot.mjs paracetamol`. Set an appropriate volume and schedule in the operator environment. Run IDs separate repeated observations for historical comparison.
-
-To recover the rows already saved when a collection fails, read the same run ID. For example, this command saves up to 1,000 available rows and a separate record of the collection outcome.
-
-```sh
-drogasil snapshot read "$RUN_ID" --format xlsx --limit 1000 > recovered.xlsx 2> page-status.json
-```
-
-A CSV or XLSX read writes the requested page to standard output. On success it writes one JSON object to standard error with the run state, error, total count, returned row count, offset and next offset. A successful read can report a failed collection. If the collection is still running, use the next offset on the same run ID. The default JSON read includes the records and status together. `snapshot export` requires a completed, successful collection.
+An hourly cron entry can use `0 * * * * cd /absolute/path/to/checkout && /absolute/path/to/node scripts/scheduled-snapshot.mjs paracetamol`. Set an appropriate volume and schedule in the operator environment. Run IDs separate repeated observations for historical comparison. Export failed or pending rows only through explicit paged reads.
 
 If webhook delivery fails or times out, retry the saved run with the same database and HTTPS destination:
 
