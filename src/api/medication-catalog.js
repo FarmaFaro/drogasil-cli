@@ -1,6 +1,6 @@
 import { dcbNames as dcb } from './dcb.js';
 import { fold, resolveName, medicationIndex, distance, resolveMedication } from './medications.js';
-import { catalogQuery, documentedSublingual, normalizeSublingual } from './presentation-label.js';
+import { catalogQuery, documentedSublingual, normalizeSublingual, titleStartsWithTradeName } from './presentation-label.js';
 
 export const isDcbName = term => dcb.has(fold(term));
 const clean = value => fold(value ?? '').replace(/(\d),(?=\d)/g, '$1.').replace(/\s+/g, ' ');
@@ -164,6 +164,9 @@ export function verifiedRow(row, intent, { ingredients = [], evidence } = {}) {
   if (!qualifiers.filter(w=>!['da','do','de','com','em'].includes(w)).every(supportsTerm)) return;
   if (rest.some(unitDose) && (title.filter(unitDose).length > 1 || /\+/.test(row.name))) {
     if (!rest.filter(unitDose).every(dose=>contains(title,[...requested,dose]))) return;
+  }
+  if (intent.kind === 'brand' && titleStartsWithTradeName(row.name,intent.name)) {
+    return {...row,activeIngredients:ingredients,requestedTradeName:intent.name};
   }
   if (intent.kind !== 'ingredient') return {...row,activeIngredients:ingredients};
   return {...row,activeIngredients:inIngredients ? ingredients : [intent.name],

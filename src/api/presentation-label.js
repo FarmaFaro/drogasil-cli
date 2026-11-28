@@ -4,6 +4,16 @@ export function normalize(value) {
     .replace(/(\d)\.0+(?=[a-z\s]|$)/g, '$1').trim().replace(/\s+/g, ' ');
 }
 
+// Retailers sometimes prefix the trade name with the product's therapeutic class.
+// Only strip leading category labels so references to other medicines stay excluded.
+export function titleStartsWithTradeName(title, tradeName) {
+  const name = normalize(title);
+  const trade = normalize(tradeName);
+  if (!trade) return false;
+  const withoutCategory = name.replace(/^(?:(?:analgesico|antialergico|antitermico|medicamento)\s+(?:e\s+)?)+/u, '');
+  return [name, withoutCategory].some(label => label === trade || label.startsWith(trade + ' '));
+}
+
 // Packaging prose can sit between the dosage and the count in a user's query.
 export function catalogQuery(value) {
   return value.replace(/\bem\s+(?=gotas?\b)/giu, '')

@@ -6,11 +6,36 @@ import { samePack } from '../src/api/retail-prices.js';
 import { medicationCard } from '../src/retailers/catalog.js';
 import { brandPacks, withBrandPacks } from '../src/retailers/presentation-search.js';
 import { retailerComparison } from '../src/retailers/shopping.js';
+import { verifiedRow } from '../src/api/medication-catalog.js';
 
 const gtin = '7894916513005';
 const bottle = { name: 'Patz Hemitartarato de Zolpidem 10mg/ml 20ml Solução Gotas', gtin, sku: 'local', sellerId: '1' };
 const reference = { name: 'Patz GTS 10mg/ml gotas 20ml', sku: 'reference', eanCode: gtin };
 const prose = 'Patz GTS em gotas, frasco de 20 mL';
+
+test('a trade name after a pharmacy category survives a manufacturer-branded product lookup', async () => {
+  const query = 'Loratamed 10 mg com 12 comprimidos';
+  const row = {sku:'101', gtin:'7896523202822', sellerId:'1', brand:'Cimed',
+    name:'Antialérgico Loratamed 10mg 12 Comprimidos'};
+  const source = {search:async () => [row], product:async () => [row]};
+  const adapter = withBrandPacks(source,async () => ({brand:'Loratamed',hits:[]}));
+  const result = await retailerComparison({retailer:'drogariasaopaulo',query,includeGenerics:false},adapter,{});
+  assert.deepEqual(result.products.map(p => [p.requestedTradeName,p.brand,p.role]),[['Loratamed','Cimed','requested']]);
+  const singleName = {kind:'brand',name:'Loratamed',suffix:''};
+  assert.equal(verifiedRow(row,singleName).requestedTradeName,'Loratamed');
+  assert.equal(verifiedRow({...row,name:'Alternativa a Loratamed'},singleName),undefined);
+  for (const name of [
+    'Antialérgico Loratamed 10mg 6 comprimidos',
+    'Antialérgico Loratamed 5mg 12 comprimidos',
+    'Antialérgico Loratamed 1mg/ml xarope 100ml',
+    'Antialérgico Loratamedina 10mg 12 comprimidos',
+    'Antialérgico genérico equivalente a Loratamed 10mg 12 comprimidos',
+    'Antialérgico sem Loratamed 10mg 12 comprimidos',
+    'Kit Loratamed 10mg 12 comprimidos',
+  ]) assert.equal(literalBrandPack({...row,name},query,'Loratamed'),false,name);
+  assert.equal(literalBrandPack({brand:'Fabricante',name:'Analgésico e Antitérmico Tylenol 750mg 20 comprimidos'},
+    'Tylenol 750 mg 20 comprimidos','Tylenol'),true);
+});
 
 test('sublingual matching uses each pack’s own evidence and preserves strength and count', () => {
   const name = 'Rivotril 0,25 mg 30 comprimidos';
