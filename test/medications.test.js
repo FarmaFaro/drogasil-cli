@@ -11,7 +11,7 @@ const index = nameIndex([
 test('translations and spelling corrections resolve to the same structured catalog filter', () => {
   for (const [query, expected] of [
     ['MÓRPHINE', 'morfina'], ['morphina', 'morfina'], ['clonazepan', 'clonazepam'],
-    ['metimorfina', 'metformina'], ['acetaminophen', 'paracetamol'], ['metamizole', 'dipirona'],
+    ['acetaminophen', 'paracetamol'], ['metamizole sodium', 'dipirona'],
     ['frantal', 'frontal'], ['monjauro', 'mounjaro'], ['frontol', 'frontal'],
     ['fronatl', 'frontal'], ['tilenol', 'tylenol'],
   ]) {
@@ -22,8 +22,45 @@ test('translations and spelling corrections resolve to the same structured catal
   }
 });
 
-test('ambiguous ingredient is returned for clarification', () => {
-  assert.deepEqual(resolveName('tiptilina', index).ingredientCandidates, ['amitriptilina', 'nortriptilina']);
+test('longer errors and incomplete endings produce evidence-based choices only', async () => {
+  assert.deepEqual(resolveName('metimorfina', index).nameCandidates, ['metformina']);
+  const names = nameIndex([['Cloridrato de Amitriptilina', 'Cloridrato de Nortriptilina'], []]);
+  const choices = await nameChoices('tiptilina', {intentFor:q=>medicationIntent(q,async()=>names)});
+  for (const name of ['setiptilina','amitriptilina','nortriptilina']) assert.ok(choices.includes(name));
+  assert.equal(resolveName('tiptilina', names).filters, undefined);
+});
+
+test('foreign names from official identities preserve presentation, priority and salt information', async () => {
+  const offline = async () => { throw Error('catalog unavailable'); };
+  for (const [foreign, local] of [
+    ['acetaminophen', 'paracetamol'], ['dimenhydrinate', 'dimenidrinato'], ['warfarin sodium', 'varfarina sodica'],
+    ['metamizole sodium', 'dipirona'], ['dipyrone', 'dipirona monoidratada'],
+  ]) {
+    const intent = await medicationIntent(foreign + ' 2 mg', offline);
+    assert.equal(intent.suggestionBasis, 'substance_identity');
+    assert.deepEqual(intent.suggestions, [local + ' 2 mg']);
+  }
+  assert.ok(!(await medicationIntent('metamizole', offline)).suggestions.includes('dipirona'));
+  const brand = nameIndex([[], ['Acetaminophen', 'Frantal', 'Frontal']]);
+  for (const q of ['acetaminophen','frantal']) {
+    assert.equal(resolveName(q,brand).kind, 'brand');
+    assert.deepEqual((await medicationIntent(q,async()=>brand)).suggestions, []);
+  }
+  assert.equal(resolveName('acetaminophen',nameIndex([[],['Paracetamol']])).filters, undefined);
+});
+
+test('unlisted typos use the same edits for any catalog brand and retain ties', async () => {
+  const brands = ['Belvona', 'Calpira', 'Zulfira', 'Delnixa', 'Veltrona', 'Kolmira', 'Welvixa', 'Jeltora'];
+  const names = nameIndex([[], brands]);
+  for (const brand of brands.map(s=>s.toLowerCase())) {
+    for (const typo of [brand.slice(0,2) + brand[3] + brand[2] + brand.slice(4), brand.slice(0,3)+'q'+brand.slice(4)]) {
+      const intent = await medicationIntent(typo+' 20 mg', async()=>names);
+      assert.ok(intent.suggestions.includes(brand+' 20 mg'), typo);
+    }
+  }
+  const twins = nameIndex([[], ['Celvona', 'Belvona']]);
+  assert.deepEqual(await nameChoices('zelvona', {intentFor:q=>medicationIntent(q,async()=>twins)}), ['belvona','celvona']);
+  assert.deepEqual((await medicationIntent('qqzxvvkkk',async()=>names)).suggestions, []);
 });
 
 test('documented base names select only their own catalog salts', async () => {

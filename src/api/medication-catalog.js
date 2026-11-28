@@ -1,4 +1,4 @@
-import { dcbNames as dcb } from './dcb.js';
+import { dcbNames as dcb, internationalNames } from './dcb.js';
 import { fold, resolveName, medicationIndex, distance, resolveMedication } from './medications.js';
 import { catalogQuery, documentedSublingual, normalizeSublingual, titleStartsWithTradeName } from './presentation-label.js';
 
@@ -68,11 +68,14 @@ export async function medicationIntent(input, getIndex = medicationIndex) {
     const name = words.slice(0,i).join(' '), suffix = words.slice(i).join(' ');
     if (isDcbName(name) || names.ingredient.has(name)) return {kind:'ingredient',name,suffix,suggestions:[]};
     if (names.brand.has(name)) return {kind:'brand',name,suffix,suggestions:[]};
+    const translation = internationalNames.get(name);
+    if (translation) return {kind:'text', name, suffix, suggestionBasis:'substance_identity',
+      suggestions:[[translation, suffix].filter(Boolean).join(' ')]};
   }
   const [typed,...tail] = words;
   const suffix = tail.join(' ');
   const suggested = new Set();
-  let phoneticChoices = false;
+  let suggestionBasis;
   if (/^[a-z]{3,40}$/.test(typed)) {
     const drugNames = new Set([...names.ingredient.keys(), ...names.brand.keys()]);
     const prefix = [...new Set([...drugNames, ...dcb])].filter(name => name.startsWith(typed) && !name.includes(' '));
@@ -84,6 +87,7 @@ export async function medicationIntent(input, getIndex = medicationIndex) {
       return {kind:'text', name:typed, suffix, suggestionBasis:'official_spelling',
         suggestions:result.nameCandidates.map(name=>[name,suffix].filter(Boolean).join(' '))};
     }
+    if (!prefix.length && result.nameCandidates?.length > 1) suggestionBasis = 'spelling';
     if (result.interpretation) suggested.add(result.interpretation.interpreted);
     for (const name of result.nameCandidates ?? result.ingredientCandidates ?? []) suggested.add(name);
     if (!suggested.size && typed.length >= 5) {
@@ -96,14 +100,18 @@ export async function medicationIntent(input, getIndex = medicationIndex) {
         }
       }
       nearby.sort((a,b)=>a.edits-b.edits || Number(isDcbName(b.name))-Number(isDcbName(a.name)) || a.name.localeCompare(b.name));
-      for (const {name} of nearby) suggested.add(name);
+      for (const {name, edits} of nearby) {
+        if (edits === nearby[0].edits) suggested.add(name);
+      }
+      if (suggested.size > 1) suggestionBasis = 'spelling';
     }
     if (!suggested.size && typed.length >= 6) {
       for (const name of similarSoundingNames(typed, drugNames)) suggested.add(name);
-      phoneticChoices = suggested.size > 0;
+      if (suggested.size) suggestionBasis = 'phonetic';
     }
+
   }
-  return {kind:'text',name:typed,suffix,...(phoneticChoices && {suggestionBasis:'phonetic'}),
+  return {kind:'text',name:typed,suffix,...(suggestionBasis && {suggestionBasis}),
     suggestions:[...suggested].slice(0,50).map(name=>[name,suffix].filter(Boolean).join(' '))};
 }
 
@@ -207,7 +215,7 @@ export async function nameChoices(query, {intentFor = medicationIntent, resolve 
   const intent = await intentFor(query);
   if (catalogTerms.has(intent.name) || !intent.suggestions.length || (intent.suffix && !startsWithPresentation(intent.suffix))) return [];
   const candidates = intent.suggestions.slice(0, 7);
-  if (candidates.length === 1 || ['phonetic','official_spelling'].includes(intent.suggestionBasis)) return candidates;
+  if (candidates.length === 1 || ['phonetic','official_spelling','spelling'].includes(intent.suggestionBasis)) return candidates;
   const suffix = intent.suffix ? ' ' + intent.suffix : '';
   // A brand and an ingredient can share the exact letters the shopper typed.
   // Keep live prefix matches ahead of approximate spellings and DCB-only entries.
