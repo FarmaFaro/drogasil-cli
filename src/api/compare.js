@@ -1,4 +1,4 @@
-import { normalize, normalizeSublingual, requestsSublingual, requestsDrops, catalogQuery, presentationSearchTerms, documentedDrops, presentationTokens, matchesRequest } from './presentation-label.js';
+import { normalize, normalizeSublingual, requestsSublingual, requestsDrops, catalogQuery, presentationSearchTerms, documentedDrops, presentationTokens, matchesRequest, titleStartsWithTradeName } from './presentation-label.js';
 import { countedPack, directCountedListing } from './counted-pack.js';
 import { getProductsBySku, searchProducts } from './algolia.js';
 import { normalizeCep } from './graphql.js';
@@ -114,7 +114,7 @@ function matchesRelease(product, release) {
 export function literalBrandPack(row, query, brand) {
   const name = normalize(row.name);
   const label = normalize(brand);
-  if (name !== label && !name.startsWith(label+' ') && normalize(row.brand)!==label) return false;
+  if (!label || (!titleStartsWithTradeName(row.name, brand) && normalize(row.brand)!==label)) return false;
   if (/\b(?:kit|brinde|gratis)\b|\+\s*(?:\d+\s*)?porta[- ]?comprimidos?/.test(name)) return false;
   const facts=row.facts??{};
   const product={name:row.name,brand:row.brand,filters:{'Forma farmacêutica':facts['Forma Farmacêutica'] ?? facts.Apresentação,
