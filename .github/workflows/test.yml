@@ -14,6 +14,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+      - run: python3 scripts/tests/test_ingredient_names.py
       - name: Install the packed library and CLI
         run: |
           tarball=$(npm pack --silent)
