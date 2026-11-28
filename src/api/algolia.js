@@ -1,6 +1,6 @@
 // Product search and lookup: Algolia index behind a Topsort ad worker.
 
-import { postJson } from './http.js';
+import { HttpError, postJson } from './http.js';
 
 const BASE = 'https://drogasil-prod.topsort.workers.dev/1/indexes/*';
 export const INDEX_NAME = 'drogasil-rd-product-index';
@@ -27,14 +27,14 @@ export async function searchProducts(query, opts = {}) {
   if (opts.page != null) request.page = opts.page;
   if (opts.filters) request.filters = opts.filters;
 
-  return runQuery(request);
+  return runQuery(request, opts.onResponseBytes);
 }
 
-async function runQuery(request) {
+async function runQuery(request, onResponseBytes) {
   const json = await postJson(
     `${BASE}/queries?category=web_search_sponsored_products`,
     { requests: [request] },
-    ALGOLIA_HEADERS,
+    ALGOLIA_HEADERS, onResponseBytes,
   );
   const result = json?.results?.[0];
   if (!result || (!request.facets && !Array.isArray(result.hits) && !result.error && !result.message)) throw new Error('Unexpected catalog search response');
@@ -61,7 +61,10 @@ export async function getProductsBySku(skus, attributes) {
     return r;
   });
   const json = await postJson(`${BASE}/objects`, { requests }, ALGOLIA_HEADERS);
-  return json?.results ?? [];
+  if (!Array.isArray(json?.results) || json.results.length !== requests.length ||
+      json.results.some(hit => hit !== null && (!hit || typeof hit !== 'object' || Array.isArray(hit) || hit.error || hit.message)))
+    throw new HttpError(200, BASE + '/objects', null, 'Unexpected catalog object lookup response');
+  return json.results;
 }
 
 const nameFacets = ['details.activeIngredients.description', 'filters.Marca'];
