@@ -102,3 +102,33 @@ test('a retailer that repeats its final full page terminates', async () => {
   assert.deepEqual(await withBrandPacks(source,async () => ({brand:'Patz',hits:[]})).search('Patz GTS 30ml'),[]);
   assert.equal(calls,2);
 });
+
+test('mixed route facets require a pack-specific statement about the named presentation', () => {
+  const name = 'Marca Exemplo 0,5 mg 20 comprimidos';
+  const source = 'https://example.test/apresentacao';
+  const header = '<h2>Marca Exemplo 0,5mg — informações</h2>';
+  const statement = 'Esta apresentação traz comprimidos de 0,5 mg em embalagem com 20 unidades, para uso por <a>via oral</a>.';
+  const declaredRoutes = ['Sublingual', 'Via Oral'];
+  const card = (html, changes, fields) => medicationCard({name,productUrl:source,...changes,
+    facts:{'Forma de Administração':declaredRoutes,'Descrição PDP':[html],...fields}});
+  const body = header + '<p>' + statement + '</p>';
+  const verified = card(body);
+  assert.deepEqual(verified.routes, ['Oral']);
+  assert.deepEqual(verified.routeEvidence,{route:'Oral',source:'retailer_pack_description',url:source,declaredRoutes});
+  assert.equal(verified.routeStatus,undefined);
+  for (const conflict of [body.replace('Exemplo','Errada'), body.replace('0,5mg','0,25mg'),
+      body.replace('0,5 mg','5 mg'), body.replace('20 unidades','30 unidades'),
+      body.replace('traz comprimidos','traz cápsulas'), body.replace('Esta apresentação','Outra apresentação'),
+      body.replace('por <a>via oral','por <a>via oral ou sublingual'),
+      body.replace('<p>','<h3>Outros produtos</h3><p>'),
+      body + '<p>' + statement.replace('via oral','via sublingual') + '</p>']) {
+    const result = card(conflict);
+    assert.deepEqual(result.routes,declaredRoutes);
+    assert.equal(result.routeStatus,'conflicting_evidence');
+    assert.equal(result.routeEvidence,undefined);
+  }
+  assert.equal(card(body,{itemName:'Outra marca 0,5mg 20 comprimidos'}).routeEvidence,undefined);
+  assert.equal(card(body,{productUrl:null}).routeEvidence,undefined);
+  assert.equal(card(body,{},{Dosagem:['2 mg']}).routeEvidence,undefined);
+  assert.equal(card(body,{},{Quantidade:['10 comprimidos']}).routeEvidence,undefined);
+});
