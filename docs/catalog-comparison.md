@@ -26,6 +26,10 @@ The Actor lists Zapier as a destination through Apify’s platform integrations.
 
 The original benchmark used the Actor's public schema. A paid run comparing row-by-row results and throughput against the Actor remains unmeasured. The hosted Apify platform also provides its own scheduler and dataset UI. Our deployment exposes the CLI, API and MCP for these workflows.
 
+On November 28, a live catalog check used a single storefront term (`shampoo`) for each of the seven nonempty selections of Drogasil, Pague Menos and Drogaria São Paulo. Each singleton and pair requested two rows per retailer. The three-retailer selection requested three per retailer. All twelve runs succeeded, yielding 27 observations across the seven requests. Each run contained product links for the selected retailer and retained the original search term. Each multi-retailer response listed its runs in selection order. These checks cover the returned results. They do not measure upstream network traffic.
+
+The check read each saved run twice through `pharmacy_read_snapshot`. The full read checked presence of the 15 fields declared by Actor build 0.1.9 and the types of their non-null values. The second used the ten fields in the build's `storages.dataset.views.overview.transformation.fields`. All 27 projections reproduced the values and column order, including null discounts. This verifies compatibility with the published dataset and its summary view. Comparing offers collected by the two services at the same time still requires an Actor run. [Public Actor build definition](https://api.apify.com/v2/actor-builds/ydxs5W3tyM6wV4aGh)
+
 [Snapshot usage](catalog-snapshots.md) · [Storefront field audit](storefront-audit.md) · [Exact-pack pilot](local-price-pilot.md) · [Farmácias BR](https://github.com/godely/farmacias-br)
 
 ## Comparing the two collectors
