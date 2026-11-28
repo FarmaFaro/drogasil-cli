@@ -1,6 +1,7 @@
 import { prescriptionInfo } from '../api/regulatory-info.js';
 import { documentedDrops, documentedSublingual, matchesLabeledDropRequest, requestsDrops } from '../api/presentation-label.js';
 import { validBarcode } from '../api/retail-prices.js';
+import { packRouteEvidence } from './pack-route.js';
 import { matchesDropListing } from './drop-listing.js';
 import { getMedicationInfo, infoRecords, medicationFacts } from '../api/medication-info.js';
 import { collectSnapshot } from '../snapshots/index.js';
@@ -49,7 +50,8 @@ export function medicationCard(row) {
   const packs = title.replace(/\/\s*(?:\d+(?:[.,]\d+)?\s*)?ml\b/gi, '/').match(/\b\d+(?:[.,]\d+)?\s*(?:ml|comprimidos?|c[áa]psulas?|ampolas?|sach[eê]s?)\b/giu);
   const activeIngredients = values(row.activeIngredients, fields.NomeSubstanciaPrincipioAtivo, fields['Princípio Ativo']);
   const declaredRoutes = values(fields['Forma de Administração'], fields['Formas de Administração'], fields['Via de Administração']);
-  const routes = documentedSublingual(title, fields['Forma Farmacêutica'] ?? fields.Apresentação, declaredRoutes)
+  const routeEvidence = packRouteEvidence(row, declaredRoutes);
+  const routes = routeEvidence ? [routeEvidence.route] : documentedSublingual(title, fields['Forma Farmacêutica'] ?? fields.Apresentação, declaredRoutes)
     ? ['Sublingual'] : declaredRoutes;
   const release = title.match(/\blibera[çc][ãa]o (?:imediata|prolongada|modificada|retardada|controlada)|\b(?:XR|SR|LP|CR)\b/gi);
   const forms = values(fields['Forma Farmacêutica'], fields.Apresentação, form ?? []);
@@ -64,7 +66,8 @@ export function medicationCard(row) {
     ...(row.manufacturerClaims && {manufacturerClaims:row.manufacturerClaims}),
     activeIngredients, ingredientEvidence: row.ingredientEvidence ?? (activeIngredients.length ? {source:'retailer_field'} : null),
     strengths: [...uniqueDosages.values()], forms,
-    routes,
+    routes, ...(routeEvidence && {routeEvidence}),
+    ...(routes.length > 1 && {routeStatus:'conflicting_evidence'}),
     release: values(fields['Tipo de Liberação'], release ?? []), packs: values(fields.Quantidade, packs ?? []),
     ...(row.prescriptionEvidence && {prescriptionEvidence:row.prescriptionEvidence}),
     ...retailerPrescription(fields,activeIngredients,routes,row.prescriptionEvidence), observedAt: row.observedAt ?? null };
