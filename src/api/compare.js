@@ -97,7 +97,8 @@ const otherModifiedLabel = /\b(?:cr|dr|la|mr|retard|chrono|depot|gastrorresisten
 
 // A shopper may describe conventional tablets this way without naming the release.
 function normalizeReleaseRequest(query) {
-  return query.replace(/\b(comprimidos?)\s+(?:comum|comuns|convencional|convencionais)\b/gi, '$1 de liberação imediata');
+  return query.replace(/\b(comprimidos?)\s+(?:comum|comuns|convencional|convencionais)\b/gi, '$1 de liberação imediata')
+    .replace(/\b(?:comum|convencional)\s+(?:de\s+)?(?=\d+(?:[.,]\d+)?\s*(?:mcg|mg|g)\b)/giu, 'liberação imediata ');
 }
 
 function matchesRelease(product, release) {

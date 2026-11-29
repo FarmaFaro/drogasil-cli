@@ -174,6 +174,16 @@ test('a count expressed as “com 60 unidades” keeps the dose and verifies eac
   for (const strength of ['com 60 unidades/mL', 'com 60 unidades internacionais', 'com 60 mg', 'com 60']) {
     assert.equal(unitPackRequest(strength),null);
   }
+  for (const suffix of ['de 30 mg com 60 unidades','de 30 mg, 60 unidades','30mg 60 unidades']) {
+    const intent = {kind:'brand',name:'exemplo',suffix};
+    const row = {brand:'Exemplo',name:'Exemplo 30 mg 60 cápsulas'};
+    assert.ok(verifiedRow(row,intent),suffix);
+    assert.equal(verifiedRow({...row,name:'Exemplo 30 mg 50 cápsulas'},intent),undefined);
+    assert.equal(verifiedRow({...row,name:'Exemplo 10 mg 60 cápsulas'},intent),undefined);
+  }
+  for (const dose of ['60 unidades','insulina 60 unidades/mL','30 mg 60 unidades internacionais','30 mg 60 unidades/mL']) {
+    assert.equal(unitPackRequest(dose),null);
+  }
 });
 
 test('one requested strength cannot select a combination by brand, local title or reference barcode', async () => {
