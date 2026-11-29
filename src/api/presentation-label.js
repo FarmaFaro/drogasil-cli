@@ -52,8 +52,64 @@ export function matchesUnitPack(product, count) {
 
 export const normalizeSublingual = value => value.replace(/\bsub[- ]?lingua(?:l|is)\b/giu, 'sublingual');
 
+// Some labels print the unit only once, e.g. "5 + 10 mg".
+export function expandSharedStrengthUnit(text) {
+  return text.replace(/\b((?:\d+(?:\.\d+)?\s*\+\s*)+)(\d+(?:\.\d+)?)\s*(mcg|mg|g|ui)\b/g,
+    (_, prefix, last, unit) => prefix.replace(/(\d+(?:\.\d+)?)(?=\s*\+)/g, '$1' + unit) + last + unit);
+}
+
+function strengthProfile(value) {
+  const label = expandSharedStrengthUnit(normalize(value)).replace(/\s*\/\s*/g, '/');
+  const pattern = /\b(\d+(?:\.\d+)?)\s*(mcg|µg|mg|g|ui|%)(?:\/(?:\d+(?:\.\d+)?\s*)?(?:ml|g|h|doses?|gotas?))?(?![\p{L}\d/])/gu;
+  const profile = new Map();
+  const group = new Map();
+  let end = 0;
+  for (const match of label.matchAll(pattern)) {
+    const [measure, amount, unit] = match;
+    const between = label.slice(end, match.index);
+    const joined = /^\s*\+\s*[\p{L}\s-]*$/u.test(between);
+    // On semisolid packs a standalone mass describes the tube.
+    if (unit === 'g' && !measure.includes('/') && !joined && /\b(?:bisnaga|pomada|creme|gel)\b|\/g\b/.test(label)) continue;
+    if (!joined) group.clear();
+    const scale = {g:1000000,mg:1000,mcg:1,'µg':1}[unit];
+    const key = scale ? Number(amount) * scale + 'mcg' : Number(amount) + unit;
+    group.set(key, (group.get(key) ?? 0) + 1);
+    profile.set(key, Math.max(group.get(key), profile.get(key) ?? 0));
+    end = match.index + measure.length;
+  }
+  return profile;
+}
+
+// Repeated copies of the title describe the same pack. Only a joined group
+// of strengths or the structured ingredient count establishes multiplicity.
+export function matchesStrengthComposition(product, query, verifiedIngredients) {
+  const requested = strengthProfile(query);
+  if (!requested.size) return true;
+  const details = product.details ?? {};
+  const fields = [details.activeIngredients, verifiedIngredients, product.activeIngredients,
+    product.facts?.NomeSubstanciaPrincipioAtivo, product.facts?.['Princípio Ativo']];
+  const ingredientCounts = fields.map(field => new Set([field].flat().flatMap(item => {
+    const label = normalize(typeof item === 'string' ? item : item?.description);
+    return label.split(/\s*\+\s*/).filter(Boolean);
+  })).size);
+  const count = [...requested.values()].reduce((a,b) => a + b, 0);
+  const components = Math.max(...ingredientCounts, Number(details.activeNumberIngredient) || 0);
+  if (components > count) return false;
+  const observed = new Map();
+  for (const label of [product.name, product.itemName, details.dosageList, product.facts?.Dosagem].flat()) {
+    for (const [strength, amount] of strengthProfile(label)) {
+      if (amount > (requested.get(strength) ?? 0)) return false;
+      observed.set(strength, Math.max(amount, observed.get(strength) ?? 0));
+    }
+  }
+  for (const [strength, amount] of requested) {
+    if (amount > 1 && (observed.get(strength) ?? 0) < amount) return false;
+  }
+  return true;
+}
+
 export function presentationTokens(value) {
-  return normalizeSublingual(normalize(value)).replace(/\s*\/\s*/g, '/')
+  return expandSharedStrengthUnit(normalizeSublingual(normalize(value))).replace(/\s*\/\s*/g, '/')
     .replace(/\b(\d+)\s+(comprimidos?|capsulas?|frascos?)\b/g, '$1$2')
     .replace(/(comprimido|capsula|frasco)s\b/g, '$1')
     .match(/[\p{L}\d.]+(?:\/[\p{L}\d.]+)?/gu) ?? [];
@@ -116,6 +172,7 @@ export function documentedDrops(product) {
 }
 
 export function matchesRequest(product, query) {
+  if (!matchesStrengthComposition(product, query)) return false;
   const units = unitPackRequest(query);
   if (units && !matchesUnitPack(product, units.count)) return false;
   const requested = presentationTokens(units?.terms ?? query);
