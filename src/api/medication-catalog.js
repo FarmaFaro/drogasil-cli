@@ -115,12 +115,12 @@ export async function medicationIntent(input, getIndex = medicationIndex) {
     suggestions:[...suggested].slice(0,50).map(name=>[name,suffix].filter(Boolean).join(' '))};
 }
 
-// An explicitly named retail brand can be before or after its product line.
+// Shoppers can place the retail brand anywhere in the product line.
 // Require the complete brand beside the line on the actual pack title. This
 // evidence is for a literal shopping name, never ingredient equivalence.
 export function matchesRetailBrandLine(row, query) {
   const input = tokens(query), title = tokens(row.name), brand = tokens(row.brand);
-  if (!brand.length || !contains(input,brand) || !contains(title,brand)) return false;
+  if (!brand.length || !contains(title,brand)) return false;
   const measure = input.findIndex(word => /^\d/.test(word));
   const names = measure === -1 ? input : input.slice(0,measure);
   // A package volume may follow the line. Dose, combination, pack count or
@@ -130,10 +130,10 @@ export function matchesRetailBrandLine(row, query) {
   const label = clean(row.name);
   if (/\b(?:kit|combo|sem|para|compativel|refil|acessorio)\b/.test(label) ||
       /\b[2-9]\d*\s*(?:x|frascos?|unidades?)\b|\b\d+\s*x\s*\d/.test(label)) return false;
-  const startsWithBrand = brand.every((word,i)=>names[i] === word);
-  const endsWithBrand = brand.every((word,i)=>names[names.length-brand.length+i] === word);
-  if (!startsWithBrand && !endsWithBrand) return false;
-  const line = startsWithBrand ? names.slice(brand.length) : names.slice(0,-brand.length);
+  if (measure !== -1 && names.at(-1) === 'de') names.pop();
+  const brandStart = names.findIndex((_,i)=>brand.every((word,j)=>names[i+j] === word));
+  if (brandStart === -1) return false;
+  const line = [...names.slice(0,brandStart), ...names.slice(brandStart+brand.length)];
   if (line.length < 2 || line.some(word=>!/^\p{L}+$/u.test(word))) return false;
   const variants = line.length === 2 ? [line,[line[1],line[0]]] : [line];
   return variants.some(words=>contains(title,[...brand,...words]) || contains(title,[...words,...brand]));
