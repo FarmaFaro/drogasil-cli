@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { literalBrandPack } from '../src/api/compare.js';
-import { catalogQuery, matchesRequest } from '../src/api/presentation-label.js';
+import { catalogQuery, matchesRequest, unitPackRequest } from '../src/api/presentation-label.js';
 import { samePack } from '../src/api/retail-prices.js';
 import { medicationCard } from '../src/retailers/catalog.js';
 import { brandPacks, withBrandPacks } from '../src/retailers/presentation-search.js';
@@ -156,6 +156,24 @@ test('an implicit unit in a box count matches documented pieces without guessing
   assert.equal(verifiedRow({...row,facts:{Quantidade:'60'}}, intent),undefined);
   assert.equal(matchesRequest({name:'30 mg'}, 'caixa com 30'),false);
   assert.equal(matchesRequest({name:'Marca 2 mg 30 cápsulas'}, '2 mg caixa com 30 comprimidos'),false);
+});
+
+test('a count expressed as “com 60 unidades” keeps the dose and verifies each local pack independently', () => {
+  const suffix = '30 mg com 60 unidades';
+  const intent = {kind:'brand', name:'Exemplo', suffix};
+  for (const form of ['cápsulas de liberação prolongada','comprimidos']) {
+    const row = {name:'Exemplo 30 mg 60 '+form,brand:'Exemplo'};
+    assert.ok(matchesRequest(row, suffix));
+    assert.ok(verifiedRow(row, intent));
+    for (const other of [{...row,name:'Exemplo 30 mg 50 '+form}, {...row,name:'Exemplo 10 mg 60 '+form},
+      {...row,name:'Exemplo 30 mg 60 mL'}, {...row,facts:{Quantidade:'50'}}]) {
+      assert.equal(matchesRequest(other,suffix),false);
+      assert.equal(verifiedRow(other,intent),undefined);
+    }
+  }
+  for (const strength of ['com 60 unidades/mL', 'com 60 unidades internacionais', 'com 60 mg', 'com 60']) {
+    assert.equal(unitPackRequest(strength),null);
+  }
 });
 
 test('one requested strength cannot select a combination by brand, local title or reference barcode', async () => {

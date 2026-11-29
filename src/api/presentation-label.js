@@ -26,10 +26,10 @@ export function catalogQuery(value) {
 // A box count does not specify its dosage form. Keep it out of full-text search
 // and compare it with the number of pieces documented for the actual pack.
 export function unitPackRequest(query) {
-  const match = /(?:,?\s*)\b(?:caixa|embalagem)\s+(?:com|de)\s+(\d+)(?:\s+unidades?)?(?=\s*(?:[.!?]?\s*$|,\s*\p{L}))/iu.exec(query);
+  const match = /(?:,?\s*)\b(?:(?:caixa|embalagem)\s+(?:com|de)\s+(\d+)(?:\s+unidades?)?|com\s+(\d+)\s+unidades?)(?=\s*(?:[.!?]?\s*$|,\s*\p{L}))/iu.exec(query);
   if (!match) return null;
   const before = query.slice(0, match.index), after = query.slice(match.index + match[0].length);
-  return {count:Number(match[1]), terms:(before + ' ' + after.replace(/^[,.!?]/, '')).trim()};
+  return {count:Number(match[1] ?? match[2]), terms:(before + ' ' + after.replace(/^[,.!?]/, '')).trim()};
 }
 
 export function matchesUnitPack(product, count) {
