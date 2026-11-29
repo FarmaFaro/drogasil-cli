@@ -67,3 +67,22 @@ test('a failed identity service preserves an explicit partner listing and cannot
   source.search=async()=>[{...local,name:'Marca 10 mg comprimidos'}];
   await assert.rejects(retailerComparison(query,source,reference),/reference offline/);
 });
+
+test('conflicting bottle volume is a catalog finding and cannot supply an offer',async()=>{
+  const conflict={...row,productUrl:'https://example.org/medicamento',facts:{Quantidade:['6 mL']}};
+  const result=await lookup([conflict,{...conflict,sellerId:'another'}]);
+  assert.equal(result.status,'incomplete_presentation');
+  assert.deepEqual(result.products,[]);
+  assert.deepEqual(result.missingFields,['bottle_volume']);
+  assert.deepEqual(result.presentationIssues,[{name:row.name,status:'conflicting_bottle_volume',
+    labelMl:[60],quantityMl:[6],sourceUrl:conflict.productUrl}]);
+  const mixed=await lookup([conflict,{...row,sku:'11'}]);
+  assert.equal(mixed.status,'matches');
+  assert.deepEqual(mixed.products.map(product=>product.sku),['11']);
+  assert.deepEqual(mixed.presentationIssues,result.presentationIssues);
+  for (const changes of [{name:'Outro 10mg 60ml Solução'},{itemName:'Marca 30mg 60ml Solução'},{gtin:'7896676406177'}]) {
+    const unrelated=await lookup([{...conflict,...changes}]);
+    assert.equal(unrelated.status,'no_match');
+    assert.equal(unrelated.presentationIssues,undefined);
+  }
+});

@@ -1,5 +1,5 @@
 import { fold, resolveMedication } from '../api/medications.js';
-import { documentedDrops, matchesLabeledDropRequest, requestsDrops } from '../api/presentation-label.js';
+import { bottleVolumeConflict, documentedDrops, matchesLabeledDropRequest, requestsDrops } from '../api/presentation-label.js';
 import { matchesDropListing } from './drop-listing.js';
 import { countedOffers } from './counted-offers.js';
 import { compareListedSimilar, compareRegisteredBrand } from './registered-packs.js';
@@ -22,7 +22,7 @@ const references = {
   compare: sku => compareProducts(sku,{resolveNames:true,includeUnpriced:true}),
 };
 
-async function findDropOffers(retailer,query,source,reference,includeGenerics) {
+async function findDropOffers(retailer,query,source,reference,includeGenerics,issues) {
   const selection = await reference.drops(query,includeGenerics);
   const allowed = new Set((selection.requestedBrandSkus ?? selection.referenceSkus ?? []).map(String));
   const eligible = selection.status === 'ambiguous' ? selection.candidates : selection.products;
@@ -35,7 +35,19 @@ async function findDropOffers(retailer,query,source,reference,includeGenerics) {
     const code = String(hit.eanCode);
     if (!validGtin(code)) continue;
     for (const row of await source.byGtin(code)) {
-      if (!matchesDropListing(hit,row)) continue;
+      if (!matchesDropListing(hit,row)) {
+        const conflict = bottleVolumeConflict(row);
+        if (conflict && row.facts?.Quantidade) {
+          // A title-only comparison identifies the conflicting listing for reporting.
+          // It never qualifies the product for a price, stock or pickup lookup.
+          const {Quantidade, ...otherFacts} = row.facts;
+          if (matchesDropListing(hit, {...row, facts:otherFacts})) {
+            issues.set(row.sku, {status:'conflicting_bottle_volume', name:row.name,
+              ...conflict, sourceUrl:row.productUrl ?? null});
+          }
+        }
+        continue;
+      }
       const key = JSON.stringify([row.sku,row.sellerId]);
       const ingredients = (hit.details?.activeIngredients ?? []).map(a=>a.description).filter(Boolean);
       offers.set(key,{...listed(row,retailer),role:original?'requested':'generic',
@@ -54,13 +66,22 @@ async function findDropOffers(retailer,query,source,reference,includeGenerics) {
 
 // The reference catalog establishes presentation equivalence. The selected retailer
 // must independently list every suggested generic with the same barcode and pack.
-export async function retailerComparison({retailer, query, includeGenerics}, source, reference = references) {
+export async function retailerComparison(args, source, reference = references) {
+  const issues = new Map();
+  const result = await compareListings(args, source, reference, issues);
+  if (!issues.size) return result;
+  const unresolved = result.status === 'no_match'
+    ? {status:'incomplete_presentation', missingFields:['bottle_volume']} : {};
+  return {...result, ...unresolved, presentationIssues:[...issues.values()]};
+}
+
+async function compareListings({retailer, query, includeGenerics}, source, reference, issues) {
   const exact = /^\d+$/.test(query);
   const wantsDrops = requestsDrops(query);
   let referenceFailure;
   if (wantsDrops && reference.drops && source.byGtin) {
     try {
-      const matched = await findDropOffers(retailer,query,source,reference,includeGenerics);
+      const matched = await findDropOffers(retailer,query,source,reference,includeGenerics,issues);
       if (matched) return matched;
     } catch (error) { referenceFailure=error; }
   }

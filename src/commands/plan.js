@@ -25,6 +25,12 @@ const catalogNotes = {
 };
 
 export function purchaseCatalogNotice(table) {
+  if (table.presentationIssues?.some(issue => issue.status === 'conflicting_bottle_volume')) {
+    const formatMl = values => values.map(n => n.toLocaleString('pt-BR')+' mL').join(' / ');
+    return table.presentationIssues.filter(issue => issue.status === 'conflicting_bottle_volume')
+      .map(issue => issue.name + ' — o título indica ' + formatMl(issue.labelMl) +
+        ' e a ficha informa ' + formatMl(issue.quantityMl) + '. O volume desse frasco ficou sem confirmação.').join('\n');
+  }
   if (table.comparisonOptions?.length) {
     const out = [table.requestedBrand.status==='listed'
       ? 'Genéricos com apresentação documentada para comparar com '+table.requestedBrand.name+':'
