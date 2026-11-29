@@ -1,3 +1,5 @@
+import { formatBottleVolumes } from '../format.js';
+
 const unknown = 'não confirmado';
 const yesNo = value => value == null ? unknown : value ? 'sim' : 'não';
 const list = value => [value].flat().filter(Boolean).join(', ') || unknown;
@@ -19,6 +21,8 @@ function appendCatalogProducts(lines, heading, products) {
       p.routeStatus === 'conflicting_evidence' ? 'não confirmada (informações divergentes na ficha)' : list(p.route ?? p.routes);
     lines.push('Forma: ' + list(p.form ?? p.forms) + ' · Via: ' + route,
       'Liberação: ' + list(p.release) + ' · Embalagem: ' + list(p.pack ?? p.packs));
+    if (p.packConflict) lines.push('Volume não confirmado. O título indica ' + formatBottleVolumes(p.packConflict.labelMl) +
+      ' e a ficha informa ' + formatBottleVolumes(p.packConflict.quantityMl) + '.');
     const rx = p.prescription;
     lines.push('Precisa de receita? ' + yesNo(rx.required) + ' · A farmácia retém? ' + yesNo(rx.retained) +
       ' · Qual receituário? ' + (rx.form ?? unknown));

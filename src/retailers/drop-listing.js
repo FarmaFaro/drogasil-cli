@@ -1,3 +1,4 @@
+import { bottleVolumeConflict } from '../api/presentation-label.js';
 import { fold } from '../api/medications.js';
 import { samePack, validBarcode as validGtin } from '../api/retail-prices.js';
 
@@ -35,4 +36,14 @@ export function matchesDropListing(hit, row) {
       Number(n)===Number(concentration[1].replace(',','.')) && unit===concentration[2].toLowerCase() ? strength+'/ml' : strength);
     return samePack(anchor,{...row,name:label,itemName:label});
   });
+}
+
+// Removing the disputed field is only a diagnostic: the resulting listing may
+// explain a conflict, but must never qualify for checkout or confirm a pack.
+export function conflictingDropListing(row, matches) {
+  const conflict = bottleVolumeConflict(row);
+  if (!conflict || !row.facts?.Quantidade) return null;
+  const {Quantidade, ...facts} = row.facts;
+  return matches({...row, facts}) ? {status:'conflicting_bottle_volume', name:row.name,
+    ...conflict, sourceUrl:row.productUrl ?? null} : null;
 }

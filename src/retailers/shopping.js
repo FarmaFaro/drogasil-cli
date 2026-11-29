@@ -1,6 +1,6 @@
 import { fold, resolveMedication } from '../api/medications.js';
-import { bottleVolumeConflict, documentedDrops, matchesLabeledDropRequest, requestsDrops } from '../api/presentation-label.js';
-import { matchesDropListing } from './drop-listing.js';
+import { documentedDrops, matchesLabeledDropRequest, requestsDrops } from '../api/presentation-label.js';
+import { conflictingDropListing, matchesDropListing } from './drop-listing.js';
 import { countedOffers } from './counted-offers.js';
 import { compareListedSimilar, compareRegisteredBrand } from './registered-packs.js';
 import { compareProducts, medicationType, samePack, searchProducts } from '../api/index.js';
@@ -36,16 +36,8 @@ async function findDropOffers(retailer,query,source,reference,includeGenerics,is
     if (!validGtin(code)) continue;
     for (const row of await source.byGtin(code)) {
       if (!matchesDropListing(hit,row)) {
-        const conflict = bottleVolumeConflict(row);
-        if (conflict && row.facts?.Quantidade) {
-          // A title-only comparison identifies the conflicting listing for reporting.
-          // It never qualifies the product for a price, stock or pickup lookup.
-          const {Quantidade, ...otherFacts} = row.facts;
-          if (matchesDropListing(hit, {...row, facts:otherFacts})) {
-            issues.set(row.sku, {status:'conflicting_bottle_volume', name:row.name,
-              ...conflict, sourceUrl:row.productUrl ?? null});
-          }
-        }
+        const conflict = conflictingDropListing(row, candidate => matchesDropListing(hit, candidate));
+        if (conflict) issues.set(row.sku, conflict);
         continue;
       }
       const key = JSON.stringify([row.sku,row.sellerId]);
@@ -94,7 +86,12 @@ async function compareListings({retailer, query, includeGenerics}, source, refer
   }
   let discovery = exact ? await source.product(query) : await source.search(query,1,wantsDrops ? 50 : 2);
   if (wantsDrops) {
-    discovery = discovery.filter(p=>matchesLabeledDropRequest(p,query));
+    discovery = discovery.filter(row => {
+      if (matchesLabeledDropRequest(row, query)) return true;
+      const conflict = conflictingDropListing(row, candidate => matchesLabeledDropRequest(candidate, query));
+      if (conflict) issues.set(row.sku, conflict);
+      return false;
+    });
     if (!discovery.length && referenceFailure) throw referenceFailure;
   }
   const distinct = [...new Set(discovery.map(row=>row.sku))];

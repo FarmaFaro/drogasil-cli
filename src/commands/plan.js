@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline/promises';
 import { acceptExpansion, describeRange } from './stock-range.js';
 import { planPurchase, tableLabel } from '../api/purchase.js';
 import { normalizeOrigin } from '../api/compare.js';
-import { optionError, formatAddress, formatKm, formatPrice, printJson, table } from '../format.js';
+import { optionError, formatBottleVolumes, formatAddress, formatKm, formatPrice, printJson, table } from '../format.js';
 
 export const usage = `Usage: drogasil plan "<medication A>" ["<medication B>" ...] (--cep CEP | --lat LAT --lon LON)
   [--store nearest | --expand] [--quantity A=2] [--sku A=123] [--brand B=Frontal] [--generic B] [--brand-only A | --include-generics A] [--json]
@@ -26,10 +26,9 @@ const catalogNotes = {
 
 export function purchaseCatalogNotice(table) {
   if (table.presentationIssues?.some(issue => issue.status === 'conflicting_bottle_volume')) {
-    const formatMl = values => values.map(n => n.toLocaleString('pt-BR')+' mL').join(' / ');
     return table.presentationIssues.filter(issue => issue.status === 'conflicting_bottle_volume')
-      .map(issue => issue.name + ' — o título indica ' + formatMl(issue.labelMl) +
-        ' e a ficha informa ' + formatMl(issue.quantityMl) + '. O volume desse frasco ficou sem confirmação.').join('\n');
+      .map(issue => issue.name + ' — o título indica ' + formatBottleVolumes(issue.labelMl) +
+        ' e a ficha informa ' + formatBottleVolumes(issue.quantityMl) + '. O volume desse frasco ficou sem confirmação.').join('\n');
   }
   if (table.comparisonOptions?.length) {
     const out = [table.requestedBrand.status==='listed'
