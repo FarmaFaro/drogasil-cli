@@ -132,3 +132,28 @@ test('mixed route facets require a pack-specific statement about the named prese
   assert.equal(card(body,{},{Dosagem:['2 mg']}).routeEvidence,undefined);
   assert.equal(card(body,{},{Quantidade:['10 comprimidos']}).routeEvidence,undefined);
 });
+
+test('an implicit unit in a box count matches documented pieces without guessing the form', () => {
+  const suffix = 'sublingual 0,25 mg, caixa com 30';
+  const row = {name:'Marca 0,25 mg 30 comprimidos sublinguais', brand:'Marca'};
+  const intent = {kind:'brand', name:'Marca', suffix};
+  assert.ok(matchesRequest(row, suffix));
+  assert.ok(matchesRequest(row, '0,25 mg, caixa com 30, sublingual'));
+  assert.ok(literalBrandPack(row, 'Marca ' + suffix, 'Marca'));
+  assert.ok(verifiedRow(row, intent));
+  assert.ok(matchesRequest({name:'Outra marca 2 mg 30 cápsulas'}, '2 mg, embalagem de 30 unidades'));
+  assert.ok(matchesRequest({name:'Marca 2 mg', details:{quantidade:'30 UN'}}, '2 mg, caixa com 30'));
+  for (const other of [
+    {name:'Marca sublingual 30 mg 60 comprimidos'},
+    {name:'Marca sublingual 0,25 mg solução 30 mL'},
+    {name:'Marca sublingual 0,25 mg 60 comprimidos'},
+    {name:'Marca 0,25 mg 30 comprimidos'},
+    {...row,details:{quantidade:'60 comprimidos'}},
+    {...row,itemName:'Marca 0,25 mg 60 comprimidos sublinguais'},
+    {...row,name:'Kit 2 x ' + row.name},
+  ]) assert.equal(matchesRequest(other, suffix), false, other.name);
+  assert.equal(literalBrandPack({...row,facts:{Quantidade:'60'}}, 'Marca ' + suffix, 'Marca'),false);
+  assert.equal(verifiedRow({...row,facts:{Quantidade:'60'}}, intent),undefined);
+  assert.equal(matchesRequest({name:'30 mg'}, 'caixa com 30'),false);
+  assert.equal(matchesRequest({name:'Marca 2 mg 30 cápsulas'}, '2 mg caixa com 30 comprimidos'),false);
+});

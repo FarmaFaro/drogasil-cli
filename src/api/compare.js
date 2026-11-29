@@ -117,7 +117,7 @@ export function literalBrandPack(row, query, brand) {
   if (!label || (!titleStartsWithTradeName(row.name, brand) && normalize(row.brand)!==label)) return false;
   if (/\b(?:kit|brinde|gratis)\b|\+\s*(?:\d+\s*)?porta[- ]?comprimidos?/.test(name)) return false;
   const facts=row.facts??{};
-  const product={name:row.name,brand:row.brand,filters:{'Forma farmacêutica':facts['Forma Farmacêutica'] ?? facts.Apresentação,
+  const product={name:row.name,itemName:row.itemName,brand:row.brand,filters:{'Forma farmacêutica':facts['Forma Farmacêutica'] ?? facts.Apresentação,
     'Via de administração':facts['Via de Administração'] ?? facts['Forma de Administração']},
     details:{quantidade:facts.Quantidade,dosageList:[facts.Dosagem].flat().filter(Boolean)}};
   query = normalizeReleaseRequest(query);
