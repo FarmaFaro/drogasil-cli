@@ -15,8 +15,8 @@ function appendCatalogProducts(lines, heading, products) {
     } else {
       lines.push('Princípios ativos: ' + list(p.activeIngredients), 'Concentração: ' + list(p.strengths));
     }
-    const route = p.routeStatus === 'conflicting_evidence' ? 'não confirmada (informações divergentes na ficha)' :
-      p.routes?.length > 1 ? 'não confirmada (a ficha lista ' + list(p.routes) + ')' : list(p.route ?? p.routes);
+    const route = p.routes?.length > 1 ? 'não confirmada (a ficha lista ' + list(p.routes) + ')' :
+      p.routeStatus === 'conflicting_evidence' ? 'não confirmada (informações divergentes na ficha)' : list(p.route ?? p.routes);
     lines.push('Forma: ' + list(p.form ?? p.forms) + ' · Via: ' + route,
       'Liberação: ' + list(p.release) + ' · Embalagem: ' + list(p.pack ?? p.packs));
     const rx = p.prescription;

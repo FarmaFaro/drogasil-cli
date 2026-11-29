@@ -15,9 +15,10 @@ test('SKU facts omit prices, keep liquid units, resolve sublingual administratio
     assert.match(url, /objects$/);
     const [req] = JSON.parse(body).requests;
     assert.ok(!req.attributesToRetrieve.includes('price'));
+    assert.ok(req.attributesToRetrieve.includes('eanCode'));
     calls.push(req.objectID);
     const [sku, name, form, ingredient, dosageValue, stripe, description] = products.find(p => p[0] === req.objectID);
-    return Response.json({ results: [{ sku, name, description, filters: { 'Forma farmacêutica': form, 'Via de administração': 'Uso oral' },
+    return Response.json({ results: [{ sku, name, description, eanCode:sku === '11' ? '012345678905' : undefined, filters: { 'Forma farmacêutica': form, 'Via de administração': 'Uso oral' },
       details: { descricao_tarja: stripe, activeIngredients: [{ description: ingredient, dosageValue, unitOfMeasurement: { name: 'MG' } }] } }] });
   });
   const { results } = await getMedicationInfo(['11', '12', '13', '14']);
@@ -27,6 +28,7 @@ test('SKU facts omit prices, keep liquid units, resolve sublingual administratio
   assert.deepEqual(results[2].products[0].prescription, { required: true, retained: false, form: 'Receita simples' });
   assert.deepEqual(results[3].products[0].prescription, { required: null, retained: null, form: null });
   assert.equal(results[3].products[0].ingredients[0].strength, null);
+  assert.deepEqual(results.map(r => r.products[0].gtin), ['012345678905',null,null,null]);
   assert.deepEqual(calls, ['11', '12', '13', '14']);
 });
 

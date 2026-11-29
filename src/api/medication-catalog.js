@@ -1,10 +1,10 @@
 import { dcbNames as dcb, internationalNames } from './dcb.js';
 import { fold, resolveName, medicationIndex, distance, resolveMedication } from './medications.js';
-import { catalogQuery, documentedSublingual, normalizeSublingual, titleStartsWithTradeName } from './presentation-label.js';
+import { catalogQuery, unitPackRequest, matchesUnitPack, matchesStrengthComposition, expandSharedStrengthUnit, documentedSublingual, normalizeSublingual, titleStartsWithTradeName } from './presentation-label.js';
 
 export const isDcbName = term => dcb.has(fold(term));
 const clean = value => fold(value ?? '').replace(/(\d),(?=\d)/g, '$1.').replace(/\s+/g, ' ');
-const tokens = value => normalizeSublingual(clean(value)).match(/\d+(?:\.\d+)?\s*(?:mcg|mg|ml|ui|g|%)(?:\s*\/\s*(?:ml|g|h|dose))?|[a-z]+|\d+(?:\.\d+)?/g)?.map(t=>t.replace(/\s/g,'')) ?? [];
+const tokens = value => expandSharedStrengthUnit(normalizeSublingual(clean(value))).match(/\d+(?:\.\d+)?\s*(?:mcg|mg|ml|ui|g|%)(?:\s*\/\s*(?:ml|g|h|dose))?|[a-z]+|\d+(?:\.\d+)?/g)?.map(t=>t.replace(/\s/g,'')) ?? [];
 const contains = (list, part) => part.length > 0 && list.some((_,i) => part.every((word,j)=>list[i+j]===word));
 const unitDose = word => /^\d+(?:\.\d+)?(?:mg|mcg|g|ui|%)(?:\/|$)/.test(word);
 
@@ -152,7 +152,11 @@ export function verifiedRow(row, intent, { ingredients = [], evidence } = {}) {
     if (!matchesRetailBrandLine(row,intent.name+' '+intent.suffix)) return;
     return {...row,activeIngredients:ingredients};
   }
-  const title = tokens(row.name), requested = tokens(intent.name), rest = tokens(catalogQuery(intent.suffix ?? ''));
+  const suffix = catalogQuery(intent.suffix ?? '');
+  if (!matchesStrengthComposition(row, suffix, ingredients)) return;
+  const units = unitPackRequest(suffix);
+  if (units && !matchesUnitPack(row, units.count)) return;
+  const title = tokens(row.name), requested = tokens(intent.name), rest = tokens(units?.terms ?? suffix);
   // An ingredient appearing after "sem" or "para" describes the product,
   // but does not establish its composition. Accept a leading identity only.
   const prefix = title.slice(0, title.indexOf(requested[0]));
@@ -170,7 +174,7 @@ export function verifiedRow(row, intent, { ingredients = [], evidence } = {}) {
     row.facts?.['Forma Farmacêutica'] ?? row.facts?.Apresentação,
     row.facts?.['Via de Administração'] ?? row.facts?.['Forma de Administração']) : title.includes(word);
   if (!qualifiers.filter(w=>!['da','do','de','com','em'].includes(w)).every(supportsTerm)) return;
-  if (rest.some(unitDose) && (title.filter(unitDose).length > 1 || /\+/.test(row.name))) {
+  if (intent.kind === 'ingredient' && rest.some(unitDose) && new Set(title.filter(unitDose)).size > 1) {
     if (!rest.filter(unitDose).every(dose=>contains(title,[...requested,dose]))) return;
   }
   if (intent.kind === 'brand' && titleStartsWithTradeName(row.name,intent.name)) {

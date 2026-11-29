@@ -23,10 +23,93 @@ export function catalogQuery(value) {
     .replace(/\s*,?\s*\b(?:(?:caixa|embalagem)\s+(?:de|com)|com)\s+(?=\d+\s+(?:comprimidos?|c[áa]psulas?)\b)/giu, ' ').trim();
 }
 
+// A box count does not specify its dosage form. Keep it out of full-text search
+// and compare it with the number of pieces documented for the actual pack.
+export function unitPackRequest(query) {
+  const match = /(?:,?\s*)\b(?:caixa|embalagem)\s+(?:com|de)\s+(\d+)(?:\s+unidades?)?(?=\s*(?:[.!?]?\s*$|,\s*\p{L}))/iu.exec(query);
+  if (!match) return null;
+  const before = query.slice(0, match.index), after = query.slice(match.index + match[0].length);
+  return {count:Number(match[1]), terms:(before + ' ' + after.replace(/^[,.!?]/, '')).trim()};
+}
+
+export function matchesUnitPack(product, count) {
+  const counts = [];
+  const observe = value => {
+    const text = normalize(value);
+    if (/\b(?:kit|brinde|gratis)\b|\d\s*[x×]\s*\d/.test(text)) return false;
+    const pieces = /(?<![\d.,])\b(\d+)\s*(?:comprimidos?|capsulas?|ampolas?|frascos?|saches?|adesivos?|supositorios?|pastilhas?|unidades?|unid\.?|un\.?)\b/g;
+    for (const match of text.matchAll(pieces)) counts.push(Number(match[1]));
+    return true;
+  };
+  for (const title of [product.name, product.itemName]) if (!observe(title)) return false;
+  for (const raw of [product.details?.quantidade, product.filters?.Quantidade,
+    product.facts?.Quantidade, product.packageQuantities].flat().filter(v => v != null)) {
+    if (!observe(raw)) return false;
+    if (/^\d+$/.test(String(raw).trim())) counts.push(Number(raw));
+  }
+  return count > 0 && counts.length > 0 && counts.every(value => value === count);
+}
+
 export const normalizeSublingual = value => value.replace(/\bsub[- ]?lingua(?:l|is)\b/giu, 'sublingual');
 
+// Some labels print the unit only once, e.g. "5 + 10 mg".
+export function expandSharedStrengthUnit(text) {
+  return text.replace(/\b((?:\d+(?:\.\d+)?\s*\+\s*)+)(\d+(?:\.\d+)?)\s*(mcg|mg|g|ui)\b/g,
+    (_, prefix, last, unit) => prefix.replace(/(\d+(?:\.\d+)?)(?=\s*\+)/g, '$1' + unit) + last + unit);
+}
+
+function strengthProfile(value) {
+  const label = expandSharedStrengthUnit(normalize(value)).replace(/\s*\/\s*/g, '/');
+  const pattern = /\b(\d+(?:\.\d+)?)\s*(mcg|µg|mg|g|ui|%)(?:\/(?:\d+(?:\.\d+)?\s*)?(?:ml|g|h|doses?|gotas?))?(?![\p{L}\d/])/gu;
+  const profile = new Map();
+  const group = new Map();
+  let end = 0;
+  for (const match of label.matchAll(pattern)) {
+    const [measure, amount, unit] = match;
+    const between = label.slice(end, match.index);
+    const joined = /^\s*\+\s*[\p{L}\s-]*$/u.test(between);
+    // On semisolid packs a standalone mass describes the tube.
+    if (unit === 'g' && !measure.includes('/') && !joined && /\b(?:bisnaga|pomada|creme|gel)\b|\/g\b/.test(label)) continue;
+    if (!joined) group.clear();
+    const scale = {g:1000000,mg:1000,mcg:1,'µg':1}[unit];
+    const key = scale ? Number(amount) * scale + 'mcg' : Number(amount) + unit;
+    group.set(key, (group.get(key) ?? 0) + 1);
+    profile.set(key, Math.max(group.get(key), profile.get(key) ?? 0));
+    end = match.index + measure.length;
+  }
+  return profile;
+}
+
+// Repeated copies of the title describe the same pack. Only a joined group
+// of strengths or the structured ingredient count establishes multiplicity.
+export function matchesStrengthComposition(product, query, verifiedIngredients) {
+  const requested = strengthProfile(query);
+  if (!requested.size) return true;
+  const details = product.details ?? {};
+  const fields = [details.activeIngredients, verifiedIngredients, product.activeIngredients,
+    product.facts?.NomeSubstanciaPrincipioAtivo, product.facts?.['Princípio Ativo']];
+  const ingredientCounts = fields.map(field => new Set([field].flat().flatMap(item => {
+    const label = normalize(typeof item === 'string' ? item : item?.description);
+    return label.split(/\s*\+\s*/).filter(Boolean);
+  })).size);
+  const count = [...requested.values()].reduce((a,b) => a + b, 0);
+  const components = Math.max(...ingredientCounts, Number(details.activeNumberIngredient) || 0);
+  if (components > count) return false;
+  const observed = new Map();
+  for (const label of [product.name, product.itemName, details.dosageList, product.facts?.Dosagem].flat()) {
+    for (const [strength, amount] of strengthProfile(label)) {
+      if (amount > (requested.get(strength) ?? 0)) return false;
+      observed.set(strength, Math.max(amount, observed.get(strength) ?? 0));
+    }
+  }
+  for (const [strength, amount] of requested) {
+    if (amount > 1 && (observed.get(strength) ?? 0) < amount) return false;
+  }
+  return true;
+}
+
 export function presentationTokens(value) {
-  return normalizeSublingual(normalize(value)).replace(/\s*\/\s*/g, '/')
+  return expandSharedStrengthUnit(normalizeSublingual(normalize(value))).replace(/\s*\/\s*/g, '/')
     .replace(/\b(\d+)\s+(comprimidos?|capsulas?|frascos?)\b/g, '$1$2')
     .replace(/(comprimido|capsula|frasco)s\b/g, '$1')
     .match(/[\p{L}\d.]+(?:\/[\p{L}\d.]+)?/gu) ?? [];
@@ -35,7 +118,8 @@ export function presentationTokens(value) {
 // Full-text search can omit fields that identify drops and sublingual tablets.
 // Remove these terms for retrieval, then verify the entire request on each pack.
 export function presentationSearchTerms(query) {
-  return query.replace(/\b(?:gotas|sub[- ]?lingua(?:l|is))\b/giu, ' ').replace(/\s+/g, ' ').trim();
+  const terms = unitPackRequest(query)?.terms ?? query;
+  return terms.replace(/\b(?:gotas|sub[- ]?lingua(?:l|is))\b/giu, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export const requestsSublingual = query => /\bsub[- ]?lingua(?:l|is)\b/iu.test(query);
@@ -88,7 +172,10 @@ export function documentedDrops(product) {
 }
 
 export function matchesRequest(product, query) {
-  const requested = presentationTokens(query);
+  if (!matchesStrengthComposition(product, query)) return false;
+  const units = unitPackRequest(query);
+  if (units && !matchesUnitPack(product, units.count)) return false;
+  const requested = presentationTokens(units?.terms ?? query);
   if (requested.some(term => /^\d+(?:\.\d+)?ml$/.test(term)) && bottleVolumeConflict(product)) return false;
   const fields = [product.name, product.filters?.['Forma farmacêutica'], product.details?.quantidade,
     ...(product.details?.dosageList ?? [])];
@@ -105,7 +192,7 @@ export function matchesRequest(product, query) {
   }
   if (requested.includes('gotas') && documentedDrops(product)) evidence.push('gotas');
   const packVolumes = presentationTokens(product.details?.quantidade).filter(t => /^\d+(?:\.\d+)?ml$/.test(t));
-  return requested.length > 0 && requested.every(term =>
+  return (Boolean(units) || requested.length > 0) && requested.every(term =>
     evidence.includes(term) && (!/^\d+(?:\.\d+)?ml$/.test(term) || !packVolumes.length || packVolumes.includes(term)));
 }
 
