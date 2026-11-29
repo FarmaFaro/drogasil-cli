@@ -1,6 +1,6 @@
 import { compareProducts, literalBrandPack } from '../api/compare.js';
 import { resolveMedication, fold } from '../api/medications.js';
-import { matchesStrengthComposition } from '../api/presentation-label.js';
+import { matchesStrengthComposition, unitPackRequest } from '../api/presentation-label.js';
 import { samePack, validBarcode } from '../api/retail-prices.js';
 
 const presentationMarker = /\d\s*(?:mg|mcg|ml|g\b|comprimidos?|capsulas?)|\b(?:gts|gotas?|sub[- ]?lingua(?:l|is)|liberacao|xr|sr|lp)\b/;
@@ -9,7 +9,7 @@ const presentationMarker = /\d\s*(?:mg|mcg|ml|g\b|comprimidos?|capsulas?)|\b(?:g
 // their existing confirmation step on the retailer's normal search path.
 export async function brandPacks(query, { resolve = resolveMedication, compare = compareProducts } = {}) {
   const text = fold(query);
-  if (!presentationMarker.test(text)) return null;
+  if (!presentationMarker.test(text) && !unitPackRequest(query)) return null;
   const identity = await resolve(query);
   if (identity.kind !== 'brand') return null;
   const brand = fold(identity.name);

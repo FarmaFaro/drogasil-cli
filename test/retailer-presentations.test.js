@@ -238,3 +238,17 @@ test('a trailing “com 10” describes a count only when the listing documents 
   for (const query of ['Marca com 10 mg','Marca com 2,5 mg/mL','Marca com 10 mL','Marca com 100 unidades/mL',
     'Marca com 10 + 5 mg','Marca com 10 mg e 2 comprimidos']) assert.equal(unitPackRequest(query),null,query);
 });
+
+test('brand with a bare pack count retains its trade name when the retailer lists the manufacturer', async () => {
+  const row = {sku:'local',gtin,sellerId:'1',brand:'Fabricante',name:'Marca 36 comprimidos'};
+  const other = {...row,sku:'other',name:'Marca 12 comprimidos'};
+  const source = {search:async()=>[row,other],product:async()=>[row]};
+  const lookup = query => brandPacks(query,{
+    resolve:async()=>({kind:'brand',name:'Marca'}),
+    compare:async()=>({products:[]}),
+  });
+  const adapter = withBrandPacks(source,lookup);
+  const selection = await retailerComparison({retailer:'partner',query:'Marca com 36',includeGenerics:false},adapter,{});
+  assert.equal(selection.status,'matches');
+  assert.deepEqual(selection.products.map(p=>[p.sku,p.requestedTradeName,p.brand]),[['local','Marca','Fabricante']]);
+});
