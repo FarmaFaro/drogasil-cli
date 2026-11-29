@@ -59,7 +59,7 @@ export function queryNameIndex(names, lookup) {
       scoped.set(head, result);
       result.catch(() => { if (scoped.get(head) === result) scoped.delete(head); });
     }
-    const values = await scoped.get(head).catch(() => []);
+    const values = await scoped.get(head);
     if (!values.length) return names;
     const brand = new Map(names.brand);
     for (const value of values) {

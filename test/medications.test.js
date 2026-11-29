@@ -33,7 +33,7 @@ test('scoped brand lookup retries a failed request and a spelling remains a sugg
     if (++calls === 1) throw Error('temporary outage');
     return ['Rivotril'];
   });
-  assert.equal((await namesFor('rivtoril')).brand.has('rivotril'), false);
+  await assert.rejects(namesFor('rivtoril'), /temporary outage/);
   const intent = await medicationIntent('rivtoril 2 mg', namesFor);
   assert.equal(intent.kind, 'text');
   assert.ok(intent.suggestions.includes('rivotril 2 mg'));
