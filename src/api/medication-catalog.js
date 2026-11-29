@@ -1,6 +1,6 @@
 import { dcbNames as dcb, internationalNames } from './dcb.js';
 import { fold, resolveName, medicationIndex, distance, resolveMedication } from './medications.js';
-import { catalogQuery, documentedSublingual, normalizeSublingual, titleStartsWithTradeName } from './presentation-label.js';
+import { catalogQuery, unitPackRequest, matchesUnitPack, documentedSublingual, normalizeSublingual, titleStartsWithTradeName } from './presentation-label.js';
 
 export const isDcbName = term => dcb.has(fold(term));
 const clean = value => fold(value ?? '').replace(/(\d),(?=\d)/g, '$1.').replace(/\s+/g, ' ');
@@ -152,7 +152,10 @@ export function verifiedRow(row, intent, { ingredients = [], evidence } = {}) {
     if (!matchesRetailBrandLine(row,intent.name+' '+intent.suffix)) return;
     return {...row,activeIngredients:ingredients};
   }
-  const title = tokens(row.name), requested = tokens(intent.name), rest = tokens(catalogQuery(intent.suffix ?? ''));
+  const suffix = catalogQuery(intent.suffix ?? '');
+  const units = unitPackRequest(suffix);
+  if (units && !matchesUnitPack(row, units.count)) return;
+  const title = tokens(row.name), requested = tokens(intent.name), rest = tokens(units?.terms ?? suffix);
   // An ingredient appearing after "sem" or "para" describes the product,
   // but does not establish its composition. Accept a leading identity only.
   const prefix = title.slice(0, title.indexOf(requested[0]));

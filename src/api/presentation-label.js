@@ -23,6 +23,33 @@ export function catalogQuery(value) {
     .replace(/\s*,?\s*\b(?:(?:caixa|embalagem)\s+(?:de|com)|com)\s+(?=\d+\s+(?:comprimidos?|c[áa]psulas?)\b)/giu, ' ').trim();
 }
 
+// A box count does not specify its dosage form. Keep it out of full-text search
+// and compare it with the number of pieces documented for the actual pack.
+export function unitPackRequest(query) {
+  const match = /(?:,?\s*)\b(?:caixa|embalagem)\s+(?:com|de)\s+(\d+)(?:\s+unidades?)?(?=\s*(?:[.!?]?\s*$|,\s*\p{L}))/iu.exec(query);
+  if (!match) return null;
+  const before = query.slice(0, match.index), after = query.slice(match.index + match[0].length);
+  return {count:Number(match[1]), terms:(before + ' ' + after.replace(/^[,.!?]/, '')).trim()};
+}
+
+export function matchesUnitPack(product, count) {
+  const counts = [];
+  const observe = value => {
+    const text = normalize(value);
+    if (/\b(?:kit|brinde|gratis)\b|\d\s*[x×]\s*\d/.test(text)) return false;
+    const pieces = /(?<![\d.,])\b(\d+)\s*(?:comprimidos?|capsulas?|ampolas?|frascos?|saches?|adesivos?|supositorios?|pastilhas?|unidades?|unid\.?|un\.?)\b/g;
+    for (const match of text.matchAll(pieces)) counts.push(Number(match[1]));
+    return true;
+  };
+  for (const title of [product.name, product.itemName]) if (!observe(title)) return false;
+  for (const raw of [product.details?.quantidade, product.filters?.Quantidade,
+    product.facts?.Quantidade, product.packageQuantities].flat().filter(v => v != null)) {
+    if (!observe(raw)) return false;
+    if (/^\d+$/.test(String(raw).trim())) counts.push(Number(raw));
+  }
+  return count > 0 && counts.length > 0 && counts.every(value => value === count);
+}
+
 export const normalizeSublingual = value => value.replace(/\bsub[- ]?lingua(?:l|is)\b/giu, 'sublingual');
 
 export function presentationTokens(value) {
@@ -35,7 +62,8 @@ export function presentationTokens(value) {
 // Full-text search can omit fields that identify drops and sublingual tablets.
 // Remove these terms for retrieval, then verify the entire request on each pack.
 export function presentationSearchTerms(query) {
-  return query.replace(/\b(?:gotas|sub[- ]?lingua(?:l|is))\b/giu, ' ').replace(/\s+/g, ' ').trim();
+  const terms = unitPackRequest(query)?.terms ?? query;
+  return terms.replace(/\b(?:gotas|sub[- ]?lingua(?:l|is))\b/giu, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export const requestsSublingual = query => /\bsub[- ]?lingua(?:l|is)\b/iu.test(query);
@@ -88,7 +116,9 @@ export function documentedDrops(product) {
 }
 
 export function matchesRequest(product, query) {
-  const requested = presentationTokens(query);
+  const units = unitPackRequest(query);
+  if (units && !matchesUnitPack(product, units.count)) return false;
+  const requested = presentationTokens(units?.terms ?? query);
   if (requested.some(term => /^\d+(?:\.\d+)?ml$/.test(term)) && bottleVolumeConflict(product)) return false;
   const fields = [product.name, product.filters?.['Forma farmacêutica'], product.details?.quantidade,
     ...(product.details?.dosageList ?? [])];
@@ -105,7 +135,7 @@ export function matchesRequest(product, query) {
   }
   if (requested.includes('gotas') && documentedDrops(product)) evidence.push('gotas');
   const packVolumes = presentationTokens(product.details?.quantidade).filter(t => /^\d+(?:\.\d+)?ml$/.test(t));
-  return requested.length > 0 && requested.every(term =>
+  return (Boolean(units) || requested.length > 0) && requested.every(term =>
     evidence.includes(term) && (!/^\d+(?:\.\d+)?ml$/.test(term) || !packVolumes.length || packVolumes.includes(term)));
 }
 
