@@ -1,5 +1,6 @@
 import { compareProducts, literalBrandPack } from '../api/compare.js';
 import { resolveMedication, fold } from '../api/medications.js';
+import { matchesStrengthComposition } from '../api/presentation-label.js';
 import { samePack, validBarcode } from '../api/retail-prices.js';
 
 const presentationMarker = /\d\s*(?:mg|mcg|ml|g\b|comprimidos?|capsulas?)|\b(?:gts|gotas?|sub[- ]?lingua(?:l|is)|liberacao|xr|sr|lp)\b/;
@@ -46,9 +47,9 @@ export function withBrandPacks(source, resolvePacks = brandPacks) {
     }
     for (const ref of match.hits) {
       const gtin = String(ref.eanCode ?? '');
-      if (!validBarcode(gtin)) continue;
+      if (!validBarcode(gtin) || !matchesStrengthComposition(ref, query)) continue;
       for (const row of await source.byGtin(gtin)) {
-        if (samePack({ gtin, name: ref.name, filters:ref.filters }, row)) append(row, 'verified_reference_barcode_and_pack');
+        if (matchesStrengthComposition(row, query) && samePack({ gtin, name: ref.name, filters:ref.filters }, row)) append(row, 'verified_reference_barcode_and_pack');
       }
     }
     // Local packs can exist without a reference barcode. An upstream page

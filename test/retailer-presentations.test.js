@@ -157,3 +157,40 @@ test('an implicit unit in a box count matches documented pieces without guessing
   assert.equal(matchesRequest({name:'30 mg'}, 'caixa com 30'),false);
   assert.equal(matchesRequest({name:'Marca 2 mg 30 cápsulas'}, '2 mg caixa com 30 comprimidos'),false);
 });
+
+test('one requested strength cannot select a combination by brand, local title or reference barcode', async () => {
+  const query = 'Buscopan 10 mg 20 comprimidos';
+  const compound = 'Buscopan Composto Butilbrometo de Escopolamina 10 mg + Dipirona Sódica 250 mg 20 comprimidos';
+  const combinedQuery = 'Buscopan Composto 10 mg + 250 mg 20 comprimidos';
+  const row = {sku:'combined', sellerId:'1', name:compound, gtin};
+  const ref = {name:compound, eanCode:gtin};
+  const source = {byGtin:async () => [row], search:async () => [row]};
+  const search = withBrandPacks(source, async () => ({brand:'Buscopan', hits:[ref]})).search;
+  assert.equal(matchesRequest(row, query), false);
+  assert.equal(literalBrandPack(row, query, 'Buscopan'), false);
+  assert.equal(verifiedRow(row, {kind:'brand',name:'Buscopan',suffix:'10 mg 20 comprimidos'}), undefined);
+  assert.deepEqual(await search(query), []);
+  assert.deepEqual((await search(combinedQuery)).map(p => p.sku), ['combined']);
+  assert.ok(verifiedRow(row,{kind:'brand',name:'Buscopan Composto',suffix:'10 mg + 250 mg 20 comprimidos'}));
+  assert.equal(verifiedRow({name:'Marca 5 mg'},{kind:'brand',name:'Marca',suffix:'5 mg'},
+    {ingredients:['Componente A','Componente B']}),undefined);
+  const abbreviated = {...row, name:'Buscopan 10 mg 20 comprimidos', itemName:compound};
+  assert.equal(literalBrandPack(abbreviated,query,'Buscopan'),false);
+});
+
+test('strength evidence handles common units, repeated labels, combinations and package sizes', () => {
+  const cases = [
+    ['Marca 5 + 10 mg 20 comprimidos','10 mg',false],
+    ['Marca 5 + 10 mg 20 comprimidos','5 mg + 10 mg',true],
+    ['Marca 5 mg + 5 mg 20 comprimidos','5 mg',false],
+    ['Marca 5 mg + 5 mg 20 comprimidos','5 mg + 5 mg',true],
+    ['Marca 5 mg 20 comprimidos','5 mg + 5 mg',false],
+    ['Marca 5 mg + 10 mg 20 comprimidos','5 mg + 5 mg',false],
+    ['Marca 5 mg 20 comprimidos — Marca 5 mg','5 mg',true],
+    ['Marca 500 mg/5 mL frasco 60 mL','500 mg/5 mL',true],
+    ['Marca creme 10 mg/g bisnaga 30 g','10 mg/g',true],
+    ['Marca 5 mg e 10 mg 20 comprimidos','5 mg',false]
+  ];
+  for (const [name, query, expected] of cases) assert.equal(matchesRequest({name},query),expected, name + ' / ' + query);
+  assert.equal(matchesRequest({name:'Marca 10 mg',details:{activeNumberIngredient:2}},'10 mg'),false);
+});

@@ -1,4 +1,4 @@
-import { normalize, normalizeSublingual, requestsSublingual, requestsDrops, catalogQuery, presentationSearchTerms, documentedDrops, presentationTokens, matchesRequest, titleStartsWithTradeName } from './presentation-label.js';
+import { normalize, normalizeSublingual, requestsSublingual, requestsDrops, catalogQuery, presentationSearchTerms, documentedDrops, presentationTokens, matchesRequest, matchesStrengthComposition, titleStartsWithTradeName } from './presentation-label.js';
 import { countedPack, directCountedListing } from './counted-pack.js';
 import { getProductsBySku, searchProducts } from './algolia.js';
 import { normalizeCep } from './graphql.js';
@@ -117,9 +117,9 @@ export function literalBrandPack(row, query, brand) {
   if (!label || (!titleStartsWithTradeName(row.name, brand) && normalize(row.brand)!==label)) return false;
   if (/\b(?:kit|brinde|gratis)\b|\+\s*(?:\d+\s*)?porta[- ]?comprimidos?/.test(name)) return false;
   const facts=row.facts??{};
-  const product={name:row.name,itemName:row.itemName,brand:row.brand,filters:{'Forma farmacêutica':facts['Forma Farmacêutica'] ?? facts.Apresentação,
+  const product={...row,filters:{'Forma farmacêutica':facts['Forma Farmacêutica'] ?? facts.Apresentação,
     'Via de administração':facts['Via de Administração'] ?? facts['Forma de Administração']},
-    details:{quantidade:facts.Quantidade,dosageList:[facts.Dosagem].flat().filter(Boolean)}};
+    details:{...row.details,quantidade:facts.Quantidade ?? row.details?.quantidade,dosageList:row.details?.dosageList ?? [facts.Dosagem].flat().filter(Boolean)}};
   query = normalizeReleaseRequest(query);
   const request=normalize(query);
   const immediate=immediateLabel.test(request), extended=extendedLabel.test(request);
@@ -254,7 +254,7 @@ export async function compareProducts(query, { origin = null, store, resolveName
         reason: 'Pack conflict: catalog quantity ' + pack + ', title ' + titleCount[0] });
       continue;
     }
-    if (product.isActive === false || presentation(product) !== key) continue;
+    if (product.isActive === false || presentation(product) !== key || !matchesStrengthComposition(product, query)) continue;
     const priced = Number.isFinite(product.price) && product.price > 0;
     if (priced || includeUnpriced) matches.set(String(product.sku), priced ? product : { ...product, price: null });
   }
