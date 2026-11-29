@@ -48,6 +48,10 @@ export function registeredPresentation(code, registrations = []) {
   return {pack,name:record.name,category:record.category,records:candidates};
 }
 
+function listingRegistrations(product) {
+  return [product.details?.ms, product.facts?.NumeroRegistroMS, product.facts?.['Registro MS']].flat();
+}
+
 function releaseLabels(value) {
   const label = normalize(value);
   const releases = [];
@@ -129,13 +133,13 @@ function declaredGeneric(row) {
 // The reference has already identified the shopper's exact brand pack. For
 // registered similares, compare catalog presentations outside a prescription
 // fulfillment plan. Each price and checkout result must still come from the shop.
-export async function compareRegisteredBrand(retailer, originals, brand, source, request = brand) {
+export async function compareRegisteredBrand(retailer, originals, brand, source, request = brand, registrations = originals.flatMap(listingRegistrations)) {
   if (!originals.length) return null;
   const [anchor] = originals;
   const listed = packRegistry().byCode.get(String(anchor.eanCode)) ?? [];
   const registeredBrand = listed.find(row => row.category==='Similar' && normalize(row.name)===normalize(brand));
   if (!registeredBrand) return null;
-  const ref = registeredPresentation(anchor.eanCode,anchor.details?.ms);
+  const ref = registeredPresentation(anchor.eanCode,registrations);
   if (!ref) return {registeredPresentation:{source:packRegistry().source,registeredBrand:registeredBrand.name,
     category:registeredBrand.category,records:[],guidanceUrl},comparisonOptions:[],comparisonStatus:'unverified_reference_presentation'};
   if (ref.category !== 'Similar' || normalize(ref.name)!==normalize(brand)) return null;
@@ -144,8 +148,7 @@ export async function compareRegisteredBrand(retailer, originals, brand, source,
     substitution:'not_interchangeable_with_generic',guidanceUrl};
   const base = {registeredPresentation:evidence,comparisonOptions:[]};
   if (!ref.pack || !compatibleQuery(request,ref.pack,observedRelease(anchor,ref.pack)) ||
-      !originals.every(p=>String(p.eanCode)===String(anchor.eanCode) &&
-        registeredPresentation(p.eanCode,p.details?.ms)?.category===ref.category && agreesWithListing(p,ref.pack))) {
+      !originals.every(p=>String(p.eanCode)===String(anchor.eanCode) && agreesWithListing(p,ref.pack))) {
     return {...base,comparisonStatus:'unverified_reference_presentation'};
   }
   const {ingredient,strength,unit,count,form}=ref.pack;
@@ -161,7 +164,7 @@ export async function compareRegisteredBrand(retailer, originals, brand, source,
       const key=JSON.stringify([row.sku,row.sellerId,row.gtin]);
       if (seen.has(key)) continue;
       seen.add(key);
-      const other=registeredPresentation(row.gtin,row.facts?.NumeroRegistroMS);
+      const other=registeredPresentation(row.gtin,listingRegistrations(row));
       if (other?.category!=='Genérico' || !declaredGeneric(row) ||
           !(' '+normalize(row.name)+' ').includes(' '+ref.pack.ingredient+' ') ||
           JSON.stringify(other.pack)!==JSON.stringify(ref.pack) || !agreesWithListing(row,other.pack) ||
@@ -179,7 +182,7 @@ export async function compareRegisteredBrand(retailer, originals, brand, source,
 
 // A listed brand can be verified directly at the selected retailer. Keep that
 // retailer's listing as the basket option while quoting generics separately.
-export async function compareListedSimilar(retailer, originals, request, source) {
+export async function compareListedSimilar(retailer, originals, request, source, discovery = []) {
   const [anchor] = originals;
   const records = packRegistry().byCode.get(String(anchor.gtin)) ?? [];
   const named = records.find(row=>row.category==='Similar' &&
@@ -187,11 +190,13 @@ export async function compareListedSimilar(retailer, originals, request, source)
     (/^\d+$/.test(request) || (normalize(request)+' ').startsWith(normalize(row.name)+' ')));
   if (!named) return null;
   const brand = named.name;
-  const adapted = originals.map(row=>({...row,eanCode:row.gtin,details:{...row.details,ms:row.facts?.NumeroRegistroMS ?? row.details?.ms}}));
-  const ref = registeredPresentation(anchor.gtin,adapted[0].details.ms);
+  const adapted = originals.map(row=>({...row,eanCode:row.gtin}));
+  const searchListings = discovery.filter(row=>row.sku===anchor.sku && row.gtin===anchor.gtin);
+  const registrations = [...originals,...searchListings].flatMap(listingRegistrations);
+  const ref = registeredPresentation(anchor.gtin,registrations);
   if (ref?.pack && !/^\d+$/.test(request) && !compatibleQuery(request,ref.pack,observedRelease(anchor,ref.pack))) {
     return {status:'no_match',products:[],requestedBrand:{name:brand,status:'requested_presentation_conflicts_with_listing'}};
   }
-  const comparison = await compareRegisteredBrand(retailer,adapted,brand,source,request);
+  const comparison = await compareRegisteredBrand(retailer,adapted,brand,source,request,registrations);
   return comparison && {...comparison,requestedBrand:{name:brand,status:'listed'},scope:'direct_requested_pack'};
 }
