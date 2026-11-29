@@ -1,7 +1,23 @@
-// Deterministic missing-SKU and service-error responses for executable checks.
+// Deterministic catalog, directory and service-error responses for executable checks.
 globalThis.fetch = async (url, init) => {
   if (process.env.PARITY_FIXTURE === 'failure') return new Response('offline', { status: 503 });
   const target = new URL(url);
+  if (process.env.PARITY_FIXTURE === 'product-batch') {
+    const names = new Map([['101','Produto Alfa'], ['202','Produto Beta']]);
+    if (target.pathname.endsWith('/objects')) {
+      const {requests} = JSON.parse(init.body);
+      return Response.json({results:requests.map(({objectID}) => names.has(objectID)
+        ? {sku:objectID,name:names.get(objectID),price:12} : null)});
+    }
+    if (target.pathname.endsWith('/products/search')) {
+      const sku = target.searchParams.get('fq')?.match(/^skuId:(\d+)$/)?.[1];
+      const name = names.get(sku);
+      const sellers = sku === '101' ? ['1','2'] : ['1'];
+      return Response.json(name ? [{items:[{itemId:sku,name,
+        sellers:sellers.map(sellerId => ({sellerId,commertialOffer:{IsAvailable:true,Price:12}}))}]}] : []);
+    }
+    throw Error('Unexpected product batch lookup');
+  }
   if (process.env.PARITY_FIXTURE === 'directory') {
     // Farther upstream row comes first in all three native formats.
     const rows = [[2,2],[1,1]];
