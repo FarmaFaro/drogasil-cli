@@ -37,6 +37,20 @@ test('verify duplicate source rows against the declared registration',()=>{
   assert.equal(registeredPresentation(code,'1.0068.1124.043-0').records.length,1);
   assert.equal(registeredPresentation(code,9876),null);
 });
+test('compare every registration published for an offer, including the São Paulo field', async()=>{
+  const valid='1.0535.0185.006-2';
+  const wrong='9999999999999';
+  for (const [facts,details,count] of [
+    [{'Registro MS':[valid]}, {}, 1],
+    [{NumeroRegistroMS:valid,'Registro MS':[valid]}, {ms:valid}, 1],
+    [{'Registro MS':[wrong]}, {}, 0],
+    [{NumeroRegistroMS:valid,'Registro MS':[valid,wrong]}, {}, 0],
+    [{'Registro MS':[valid]}, {ms:wrong}, 0],
+  ]) {
+    const result=await compare([{...generic,facts,details}]);
+    assert.equal(result.comparisonOptions.length,count,JSON.stringify({facts,details}));
+  }
+});
 test('conflicting shop fields, codes, presentations and combinations cannot enter a comparison',async()=>{
   const rows=[
     {name:generic.name.replace('20mg','40mg')},{itemName:'Sinvastatina 30mg Genérico Globo Pharma'},
@@ -106,6 +120,17 @@ test('a listed similar stays first and remains the only product eligible for its
   assert.equal(declined.comparisonOptions,undefined);
   const id=await retailerComparison({...request,query:'1234'},source,ref);
   assert.equal(id.requestedBrand.status,'listed');assert.equal(id.comparisonOptions.length,1);
+  const conflictingBrand={...listed,facts:{...listed.facts,'Registro MS':['9999999999999']}};
+  for (const [searchListing,productListing] of [[conflictingBrand,listed],[listed,conflictingBrand]]) {
+    const conflictingSource={
+      search:async q=>q.toLowerCase().startsWith('sinvasmax')?[searchListing]:[generic],
+      product:async()=>[productListing],
+    };
+    const disputed=await retailerComparison(request,conflictingSource,ref);
+    assert.equal(disputed.comparisonStatus,'unverified_reference_presentation');
+    assert.deepEqual(disputed.comparisonOptions,[]);
+    assert.equal(disputed.products[0].sku,listed.sku);
+  }
   const failure={...source,search:async q=>{if(q.toLowerCase().startsWith('sinvasmax')) return [listed]; throw Error('offline')}};
   const partial=await retailerComparison(request,failure,ref);
   assert.equal(partial.comparisonStatus,'source_failed');

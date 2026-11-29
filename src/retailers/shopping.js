@@ -119,7 +119,7 @@ export async function retailerComparison({retailer, query, includeGenerics}, sou
   if (!includeGenerics) return result;
   const [anchor] = originals;
   if (!validGtin(anchor.gtin??'') || originals.some(r=>r.gtin!==anchor.gtin)) return {...result,status:'incomplete_presentation',missingFields:['verified_barcode']};
-  const registered = await compareListedSimilar(retailer, originals, query, source);
+  const registered = await compareListedSimilar(retailer, originals, query, source, discovery);
   if (registered) return {...result,...registered};
   let equivalents;
   try {
