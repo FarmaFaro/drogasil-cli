@@ -171,7 +171,7 @@ test('a count expressed as “com 60 unidades” keeps the dose and verifies eac
       assert.equal(verifiedRow(other,intent),undefined);
     }
   }
-  for (const strength of ['com 60 unidades/mL', 'com 60 unidades internacionais', 'com 60 mg', 'com 60']) {
+  for (const strength of ['com 60 unidades/mL', 'com 60 unidades internacionais', 'com 60 mg', 'com 60 mL']) {
     assert.equal(unitPackRequest(strength),null);
   }
   for (const suffix of ['de 30 mg com 60 unidades','de 30 mg, 60 unidades','30mg 60 unidades']) {
@@ -221,4 +221,20 @@ test('strength evidence handles common units, repeated labels, combinations and 
   ];
   for (const [name, query, expected] of cases) assert.equal(matchesRequest({name},query),expected, name + ' / ' + query);
   assert.equal(matchesRequest({name:'Marca 10 mg',details:{activeNumberIngredient:2}},'10 mg'),false);
+});
+
+test('a trailing “com 10” describes a count only when the listing documents ten pieces', () => {
+  for (const query of ['Allegra 120 mg com 10','Dorflex com 36','Imosec 2 mg com 12']) {
+    const [terms,number] = query.split(' com ');
+    const count = Number(number);
+    assert.deepEqual(unitPackRequest(query),{terms,count});
+    for (const form of ['cápsulas','comprimidos']) {
+      const pack = {name:terms+' '+count+' '+form};
+      assert.ok(matchesRequest(pack,query.slice(query.indexOf(' ')+1)),query);
+      assert.equal(matchesRequest({...pack,itemName:terms+' '+(count+1)+' '+form},query.slice(query.indexOf(' ')+1)),false);
+    }
+    assert.equal(matchesRequest({name:terms+' '+count+' mL'},query.slice(query.indexOf(' ')+1)),false);
+  }
+  for (const query of ['Marca com 10 mg','Marca com 2,5 mg/mL','Marca com 10 mL','Marca com 100 unidades/mL',
+    'Marca com 10 + 5 mg','Marca com 10 mg e 2 comprimidos']) assert.equal(unitPackRequest(query),null,query);
 });

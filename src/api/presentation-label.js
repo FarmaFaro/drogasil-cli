@@ -30,7 +30,7 @@ export function unitPackRequest(query) {
   // After a strength, catalogs and shoppers also write “30 mg, 60 unidades”.
   // Keep a standalone dose in units, or units/mL, out of pack counting.
   const counted = query.replace(/(\b\d+(?:[.,]\d+)?\s*(?:mcg|mg|g))\s*,?\s+(?=\d+\s+unidades?\b)/iu, '$1 com ');
-  const match = /(?:,?\s*)\b(?:(?:caixa|embalagem)\s+(?:com|de)\s+(\d+)(?:\s+unidades?)?|com\s+(\d+)\s+unidades?)(?=\s*(?:[.!?]?\s*$|,\s*\p{L}))/iu.exec(counted);
+  const match = /(?:,?\s*)\b(?:(?:caixa|embalagem)\s+(?:com|de)\s+(\d+)(?:\s+unidades?)?|com\s+(\d+)(?:\s+unidades?)?)(?=\s*(?:[.!?]?\s*$|,\s*\p{L}))/iu.exec(counted);
   if (!match) return null;
   const before = counted.slice(0, match.index), after = counted.slice(match.index + match[0].length);
   return {count:Number(match[1] ?? match[2]), terms:(before + ' ' + after.replace(/^[,.!?]/, '')).trim()};
