@@ -1,4 +1,4 @@
-import { medicationFacets, searchProducts } from './algolia.js';
+import { medicationBrandFacets, medicationFacets, searchProducts } from './algolia.js';
 import { dcbNames, internationalNames } from './dcb.js';
 
 export const fold = text => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
@@ -36,13 +36,49 @@ export function nameIndex([ingredients, brands]) {
   for (const value of brands) add(brand, fold(value), value);
   return { ingredient, brand };
 }
+// Look up names only. A scoped facet can document a brand omitted from the daily
+// index without reading any offers. Keep spelling candidates local to this word.
+export function queryNameIndex(names, lookup) {
+  const scoped = new Map();
+  return async (query = '') => {
+    const words = fold(query).split(/\s+/);
+    const head = words[0];
+    if (!lookup || !/^[\p{L}][\p{L}\d-]{1,39}$/u.test(head)) return names;
+    for (let end = words.length; end; end--) {
+      const prefix = words.slice(0, end).join(' ');
+      if (names.brand.has(prefix) || names.ingredient.has(prefix) ||
+          dcbNames.has(prefix) || internationalNames.has(prefix)) return names;
+    }
+    if (!scoped.has(head)) {
+      if (scoped.size >= 128) scoped.delete(scoped.keys().next().value);
+      const result = lookup(head).then(values => values.filter(value => {
+        const first = fold(value).split(/\s+/)[0];
+        return first === head || (head.length >= 3 && first.startsWith(head)) ||
+          (head.length >= 5 && Math.abs(first.length - head.length) <= 1 && distance(head, first) <= 1);
+      }));
+      scoped.set(head, result);
+      result.catch(() => { if (scoped.get(head) === result) scoped.delete(head); });
+    }
+    const values = await scoped.get(head).catch(() => []);
+    if (!values.length) return names;
+    const brand = new Map(names.brand);
+    for (const value of values) {
+      const key = fold(value);
+      brand.set(key, new Set([...(brand.get(key) ?? []), value]));
+    }
+    return {...names, brand};
+  };
+}
+
 let pending, expires = 0;
-export function medicationIndex() {
+export async function medicationIndex(query) {
   if (!pending || Date.now() >= expires) {
     expires = Date.now() + 24 * 60 * 60 * 1000;
-    pending = medicationFacets().then(nameIndex).catch(err => { pending = undefined; throw err; });
+    pending = medicationFacets()
+      .then(({names, limitedBrands}) => queryNameIndex(nameIndex(names), limitedBrands && medicationBrandFacets))
+      .catch(err => { pending = undefined; throw err; });
   }
-  return pending;
+  return (await pending)(query);
 }
 export function distance(a, b) {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -139,7 +175,7 @@ export function resolveName(query, names) {
 }
 export async function resolveMedication(query) {
   if (/^\d+$/.test(query)) return { kind: 'sku', suffix: query };
-  return resolveName(query, await medicationIndex());
+  return resolveName(query, await medicationIndex(query));
 }
 export async function medicationSearch(query, options = {}, resolved) {
   const name = resolved ?? await resolveMedication(query);

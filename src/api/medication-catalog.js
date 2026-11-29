@@ -63,7 +63,7 @@ export async function medicationIntent(input, getIndex = medicationIndex) {
   const query = clean(input);
   if (!query || /^\d+$/.test(query)) return {kind:'text', name:query, suffix:'', suggestions:[]};
   const words = query.split(' ');
-  const names = await getIndex().catch(() => ({ingredient:new Map(),brand:new Map()}));
+  const names = await getIndex(query).catch(() => ({ingredient:new Map(),brand:new Map()}));
   for (let i=words.length; i>0; i--) {
     const name = words.slice(0,i).join(' '), suffix = words.slice(i).join(' ');
     if (isDcbName(name) || names.ingredient.has(name)) return {kind:'ingredient',name,suffix,suggestions:[]};
