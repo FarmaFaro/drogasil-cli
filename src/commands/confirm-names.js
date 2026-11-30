@@ -1,6 +1,17 @@
 import { createInterface } from 'node:readline/promises';
-import { alternativeNames, medicationIntent, nameChoices, namePrompt } from '../api/medication-catalog.js';
+import { alternativeQueries, medicationIntent, nameChoices, namePrompt } from '../api/medication-catalog.js';
 import { fold } from '../api/medications.js';
+
+export async function selectAlternative(terms, ask) {
+  if (!terms.length) return null;
+  const options = terms.map((term, i) => (i + 1) + '. ' + term).join(' · ');
+  for (;;) {
+    const answer = fold(await ask('Outros nomes: ' + options + '. Qual deles? Enter para sair. ') ?? '');
+    if (!answer || answer === 'nao') return null;
+    const selected = terms.find((term, i) => answer === String(i + 1) || answer === fold(term));
+    if (selected) return selected;
+  }
+}
 
 // JSON and piped commands must never wait for stdin. Human prompts go to
 // stderr so callers can still parse the command's usual JSON output.
@@ -31,10 +42,15 @@ export async function confirmCliNames(queries, {
         ' ' + choices.map((name, i) => (i + 1) + '. ' + name).join(' · ');
       for (;;) {
         const reply = fold(await ask(question + options + ' ')).trim();
-        if (!reply || reply === 'nao') {
-          const alternatives = alternativeNames(await suggest(query, 50), query, choices);
-          if (alternatives.length) write('Outras sugestões: ' + alternatives.join(', '));
-          else write('Pode escrever o nome de outra forma?');
+        if (!reply) return {pending};
+        if (reply === 'nao') {
+          const alternatives = await alternativeQueries(await suggest(query, 50), query, choices);
+          const selected = await selectAlternative(alternatives, ask);
+          if (selected) {
+            names[index] = selected;
+            break;
+          }
+          if (!alternatives.length) write('Pode escrever o nome de outra forma?');
           return {pending:{...pending, alternatives}};
         }
         const selected = choices.length === 1 && reply === 'sim' ? choices[0] :

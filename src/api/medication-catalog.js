@@ -59,6 +59,24 @@ export function alternativeNames(terms, query, declined, limit = 7) {
   return alternatives;
 }
 
+// A retailer can suggest just a name when the shopper also specified a pack.
+// Keep the requested suffix on a bare name. A different supplied presentation
+// must not silently replace the original one.
+export async function alternativeQueries(terms, query, declined, limit = 7, intentFor = medicationIntent) {
+  const candidates = alternativeNames(terms, query, declined, terms.length);
+  if (!candidates.length || !/\s/.test(query.trim())) return candidates.slice(0, limit);
+  const {suffix} = await intentFor(query);
+  if (!suffix) return candidates.slice(0, limit);
+  const wanted = tokens(suffix).join(' ');
+  const choices = [];
+  for (const term of candidates) {
+    const candidate = await intentFor(term);
+    if (!candidate.suffix) choices.push(term + ' ' + suffix);
+    else if (tokens(candidate.suffix).join(' ') === wanted) choices.push(term);
+  }
+  return alternativeNames(choices, query, declined, limit);
+}
+
 export async function medicationIntent(input, getIndex = medicationIndex) {
   const query = clean(input);
   if (!query || /^\d+$/.test(query)) return {kind:'text', name:query, suffix:'', suggestions:[]};
