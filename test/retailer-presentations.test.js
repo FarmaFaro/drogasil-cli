@@ -216,11 +216,17 @@ test('strength evidence handles common units, repeated labels, combinations and 
     ['Marca 5 mg + 10 mg 20 comprimidos','5 mg + 5 mg',false],
     ['Marca 5 mg 20 comprimidos — Marca 5 mg','5 mg',true],
     ['Marca 500 mg/5 mL frasco 60 mL','500 mg/5 mL',true],
+    ['Marca 500 mg/5 mL suspensão oral','500 mg',false],
+    ['Marca 500 mg por 5 mL suspensão oral','500 mg',false],
+    ['Marca 500 mg/5 mL suspensão oral','500 mg/mL',false],
     ['Marca creme 10 mg/g bisnaga 30 g','10 mg/g',true],
     ['Marca 5 mg e 10 mg 20 comprimidos','5 mg',false]
   ];
   for (const [name, query, expected] of cases) assert.equal(matchesRequest({name},query),expected, name + ' / ' + query);
   assert.equal(matchesRequest({name:'Marca 10 mg',details:{activeNumberIngredient:2}},'10 mg'),false);
+  const suspension = {name:'Marca 500 mg/5 mL suspensão oral', details:{dosageList:['500 mg']}};
+  assert.equal(matchesRequest(suspension,'500 mg'),false);
+  assert.ok(matchesRequest(suspension,'500 mg/5 mL'));
 });
 
 test('a trailing “com 10” describes a count only when the listing documents ten pieces', () => {

@@ -63,20 +63,21 @@ export function expandSharedStrengthUnit(text) {
 }
 
 function strengthProfile(value) {
-  const label = expandSharedStrengthUnit(normalize(value)).replace(/\s*\/\s*/g, '/');
-  const pattern = /\b(\d+(?:\.\d+)?)\s*(mcg|µg|mg|g|ui|%)(?:\/(?:\d+(?:\.\d+)?\s*)?(?:ml|g|h|doses?|gotas?))?(?![\p{L}\d/])/gu;
+  const label = expandSharedStrengthUnit(normalize(value)).replace(/\s*\/\s*|\s+por\s+(?=(?:\d+(?:\.\d+)?\s*)?(?:ml|g|h|doses?|gotas?)\b)/g, '/');
+  const pattern = /\b(\d+(?:\.\d+)?)\s*(mcg|µg|mg|g|ui|%)(?:\/(\d+(?:\.\d+)?)?\s*(ml|g|h|doses?|gotas?))?(?![\p{L}\d/])/gu;
   const profile = new Map();
   const group = new Map();
   let end = 0;
   for (const match of label.matchAll(pattern)) {
-    const [measure, amount, unit] = match;
+    const [measure, amount, unit, perQuantity, perUnit] = match;
     const between = label.slice(end, match.index);
     const joined = /^\s*\+\s*[\p{L}\s-]*$/u.test(between);
     // On semisolid packs a standalone mass describes the tube.
     if (unit === 'g' && !measure.includes('/') && !joined && /\b(?:bisnaga|pomada|creme|gel)\b|\/g\b/.test(label)) continue;
     if (!joined) group.clear();
     const scale = {g:1000000,mg:1000,mcg:1,'µg':1}[unit];
-    const key = scale ? Number(amount) * scale + 'mcg' : Number(amount) + unit;
+    const mass = scale ? Number(amount) * scale + 'mcg' : Number(amount) + unit;
+    const key = perUnit ? mass + '/' + Number(perQuantity ?? 1) + perUnit.replace(/s$/, '') : mass;
     group.set(key, (group.get(key) ?? 0) + 1);
     profile.set(key, Math.max(group.get(key), profile.get(key) ?? 0));
     end = match.index + measure.length;
@@ -100,8 +101,12 @@ export function matchesStrengthComposition(product, query, verifiedIngredients) 
   const components = Math.max(...ingredientCounts, Number(details.activeNumberIngredient) || 0);
   if (components > count) return false;
   const observed = new Map();
+  // Catalog dosage fields sometimes publish only the numerator. They cannot
+  // override an explicit concentration on the pack, or establish one alone.
+  const concentrations = [...requested.keys()].filter(key => key.includes('/'));
   for (const label of [product.name, product.itemName, details.dosageList, product.facts?.Dosagem].flat()) {
     for (const [strength, amount] of strengthProfile(label)) {
+      if (!requested.has(strength) && concentrations.some(key => key.startsWith(strength + '/'))) continue;
       if (amount > (requested.get(strength) ?? 0)) return false;
       observed.set(strength, Math.max(amount, observed.get(strength) ?? 0));
     }
