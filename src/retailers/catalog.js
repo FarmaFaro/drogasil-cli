@@ -1,7 +1,8 @@
 import { prescriptionInfo } from '../api/regulatory-info.js';
-import { documentedDrops, documentedSublingual, matchesLabeledDropRequest, requestsDrops } from '../api/presentation-label.js';
+import { bottleVolumeConflict, documentedDrops, documentedSublingual, matchesLabeledDropRequest, requestsDrops } from '../api/presentation-label.js';
 import { validBarcode } from '../api/retail-prices.js';
-import { matchesDropListing } from './drop-listing.js';
+import { packRouteEvidence } from './pack-route.js';
+import { conflictingDropListing, matchesDropListing } from './drop-listing.js';
 import { getMedicationInfo, infoRecords, medicationFacts } from '../api/medication-info.js';
 import { collectSnapshot } from '../snapshots/index.js';
 import { partnerSnapshotRecord } from './snapshot-record.js';
@@ -47,9 +48,11 @@ export function medicationCard(row) {
   const form = title.match(/\b(?:comprimidos?(?:\s+(?:sublingua(?:l|is)|revestidos?|efervescentes?|mastig[aá]veis))?|c[áa]psulas?|gotas|solu[çc][ãa]o oral|suspens[ãa]o oral|xarope|pomada|creme)\b/giu);
   const strengths = title.match(/\b\d+(?:[.,]\d+)?\s*(?:mcg|µg|mg|g|ui|%)(?:\s*\/\s*(?:\d+(?:[.,]\d+)?\s*)?(?:ml|g|h|dose|gota))?(?![\p{L}\p{N}]|\s*\/)/giu);
   const packs = title.replace(/\/\s*(?:\d+(?:[.,]\d+)?\s*)?ml\b/gi, '/').match(/\b\d+(?:[.,]\d+)?\s*(?:ml|comprimidos?|c[áa]psulas?|ampolas?|sach[eê]s?)\b/giu);
+  const packConflict = bottleVolumeConflict(row);
   const activeIngredients = values(row.activeIngredients, fields.NomeSubstanciaPrincipioAtivo, fields['Princípio Ativo']);
   const declaredRoutes = values(fields['Forma de Administração'], fields['Formas de Administração'], fields['Via de Administração']);
-  const routes = documentedSublingual(title, fields['Forma Farmacêutica'] ?? fields.Apresentação, declaredRoutes)
+  const routeEvidence = packRouteEvidence(row, declaredRoutes);
+  const routes = routeEvidence ? [routeEvidence.route] : documentedSublingual(title, fields['Forma Farmacêutica'] ?? fields.Apresentação, declaredRoutes)
     ? ['Sublingual'] : declaredRoutes;
   const release = title.match(/\blibera[çc][ãa]o (?:imediata|prolongada|modificada|retardada|controlada)|\b(?:XR|SR|LP|CR)\b/gi);
   const forms = values(fields['Forma Farmacêutica'], fields.Apresentação, form ?? []);
@@ -64,8 +67,10 @@ export function medicationCard(row) {
     ...(row.manufacturerClaims && {manufacturerClaims:row.manufacturerClaims}),
     activeIngredients, ingredientEvidence: row.ingredientEvidence ?? (activeIngredients.length ? {source:'retailer_field'} : null),
     strengths: [...uniqueDosages.values()], forms,
-    routes,
-    release: values(fields['Tipo de Liberação'], release ?? []), packs: values(fields.Quantidade, packs ?? []),
+    routes, ...(routeEvidence && {routeEvidence}),
+    ...(routes.length > 1 && {routeStatus:'conflicting_evidence'}),
+    release: values(fields['Tipo de Liberação'], release ?? []), packs: packConflict ? [] : values(fields.Quantidade, packs ?? []),
+    ...(packConflict && {packConflict}),
     ...(row.prescriptionEvidence && {prescriptionEvidence:row.prescriptionEvidence}),
     ...retailerPrescription(fields,activeIngredients,routes,row.prescriptionEvidence), observedAt: row.observedAt ?? null };
 }
@@ -75,11 +80,17 @@ export function medicationCard(row) {
 async function dropCards(query, source, referenceRecords) {
   const cards = new Map();
   const issues = new Set();
+  const disputed = new Map();
+  function accepts(row, matches) {
+    if (matches(row)) return true;
+    if (conflictingDropListing(row, matches)) disputed.set(row.sku, row);
+    return false;
+  }
   try {
     for (let page = 1; ; page++) {
       const rows = await source.facts(query, page, 50);
       for (const row of rows) {
-        if (matchesLabeledDropRequest(row, query)) cards.set(row.sku, medicationCard(row));
+        if (accepts(row, candidate => matchesLabeledDropRequest(candidate, query))) cards.set(row.sku, medicationCard(row));
       }
       if (rows.length < 50) break;
     }
@@ -96,7 +107,7 @@ async function dropCards(query, source, referenceRecords) {
       try { rows = await source.factsByGtin(code); }
       catch { issues.add('retailer_catalog_failed'); continue; }
       for (const row of rows) {
-        if (!matchesDropListing(hit, row)) continue;
+        if (!accepts(row, candidate => matchesDropListing(hit, candidate))) continue;
         const card = medicationCard(row);
         if (fact.source) {
           // The matched pack can supply a missing liquid denominator but never replace a local fact.
@@ -109,7 +120,8 @@ async function dropCards(query, source, referenceRecords) {
       }
     }
   } catch { issues.add('reference_catalog_failed'); }
-  return { cards:[...cards.values()], issues:[...issues] };
+  for (const sku of disputed.keys()) cards.delete(sku);
+  return {cards:[...cards.values()], disputed:[...disputed.values()], issues:[...issues]};
 }
 
 export async function catalogInfo({retailer, queries, page = 1, limit = 20, scope = 'catalog'}, source, nationalInfo = getMedicationInfo, referenceRecords = infoRecords) {
@@ -121,7 +133,9 @@ export async function catalogInfo({retailer, queries, page = 1, limit = 20, scop
       let products, unconfirmed = [], issues = [];
       if (requestsDrops(query) && source.facts && source.factsByGtin) {
         const found = await dropCards(query, source, referenceRecords);
-        products = found.cards.slice((page-1)*limit, page*limit);
+        const start = (page-1)*limit, end = page*limit;
+        products = found.cards.slice(start, end);
+        unconfirmed = found.disputed.slice(Math.max(0, start-found.cards.length), Math.max(0, end-found.cards.length));
         issues = found.issues;
       } else {
         let rows;
@@ -133,7 +147,7 @@ export async function catalogInfo({retailer, queries, page = 1, limit = 20, scop
         }
         products = [...new Map(rows.map(row => [row.sku, medicationCard(row)])).values()];
       }
-      const status = unconfirmed.length ? 'partial' : issues.length ? (products.length ? 'partial' : 'source_failed') :
+      const status = unconfirmed.length || products.some(p => p.packConflict) ? 'partial' : issues.length ? (products.length ? 'partial' : 'source_failed') :
         products.length ? 'matches' : bySku ? 'unknown_sku' : 'no_match';
       result = {query, status, products, ...(issues.length && {issues}),
         ...(unconfirmed.length && {unconfirmedProducts:unconfirmed.map(medicationCard)})};

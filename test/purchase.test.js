@@ -268,3 +268,13 @@ test('counter output preserves an unresolved pack and accepts a numeric selectio
   for (const candidate of ambiguous.candidates)
     assert.ok(choices.split('\n').some(line => line.includes(candidate.name) && line.includes(candidate.sku)));
 });
+
+test('a line chosen at a different retailer keeps its position without a catalog or stock lookup', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', () => { throw Error('unexpected lookup'); });
+  const result = await planPurchase([{query:'Marca A',excludedBySelection:true}], {origin,confirmBrands:true});
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(result.tables[0].label, 'A');
+  assert.equal(result.tables[0].status, 'selected_at_other_retailer');
+  assert.deepEqual(result.tables[0].unavailable, []);
+  assert.ok(!result.coverage?.canExpand);
+});

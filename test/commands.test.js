@@ -281,6 +281,13 @@ test('explicit release selects the documented presentation and preserves dose an
   for (const [query, expected] of [
     ['Frontal 2 mg 30 comprimidos de liberação imediata', 88262],
     ['Frontal 2 mg, 30 comprimidos comuns', 88262],
+    ['Frontal comum de 2 mg, caixa com 30', 88262],
+    ['Frontal comum de 2 mg com 30', 88262],
+    ['Frontal comum de 2 mg com 31', null],
+    ['Frontal convencional de 2 mg, 30 unidades', 88262],
+    ['Frontal XR comum de 2 mg, caixa com 30', null],
+    ['Frontal comum de 1 mg, caixa com 30', null],
+    ['Frontal comum de 2 mg, caixa com 31', null],
     ['Frontal XR 2 mg, 30 comprimidos comuns', null],
     ['Frontal 2 mg, 60 comprimidos convencionais', null],
     ['Frontal 2 mg de liberação prolongada, com 30 comprimidos', 28619],

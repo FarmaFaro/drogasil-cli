@@ -65,3 +65,5 @@ export function optionError(message, json, terminalMessage = message) {
   else process.stderr.write(terminalMessage + '\n');
   return 1;
 }
+
+export const formatBottleVolumes = values => values.map(n => n.toLocaleString('pt-BR') + ' mL').join(' / ');

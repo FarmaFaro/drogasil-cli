@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { renderInfoResult, infoExitCode } from '../src/commands/info-result.js';
 import { getMedicationInfo } from '../src/api/medication-info.js';
 import { catalogInfo, medicationCard } from '../src/retailers/catalog.js';
 
@@ -55,4 +56,40 @@ test('partner facts corroborate a local bottle, reject conflicting packs and pre
   assert.equal(partial.status,'partial');
   assert.deepEqual(partial.products[0].strengths,[]);
   assert.deepEqual(medicationCard({name:'Marca 10 mg comprimidos'}).strengths,['10 mg']);
+});
+
+
+test('information separates a disputed bottle from verified volumes and true catalog misses', async () => {
+  const disputed = {...selected, name:'Marca 10 mg/mL gotas 60 mL', facts:{Quantidade:['6 mL']}};
+  const other = {...disputed, sku:'outro', name:'Outra 10 mg/mL gotas 60 mL'};
+  const verified = {...selected, sku:'menor', name:'Marca 10 mg/mL gotas 30 mL'};
+  const source = {facts:async () => [disputed, other, verified], factsByGtin:async () => [disputed, disputed, other],
+    local:assert.fail, basket:assert.fail, product:assert.fail, search:assert.fail};
+  const call = (query, options = {}, refs = [reference]) => catalogInfo(
+    {retailer:'partner', queries:[query], ...options}, source, undefined, async () => ({hits:refs})
+  ).then(r => r.results[0]);
+  const exact = await call('Marca em gotas 60 mL');
+  assert.equal(exact.status, 'partial');
+  assert.equal(infoExitCode([exact]), 2);
+  assert.deepEqual(exact.products, []);
+  assert.deepEqual(exact.unconfirmedProducts.map(p => p.sku), [disputed.sku]);
+  const [card] = exact.unconfirmedProducts;
+  assert.deepEqual(card.packs, []);
+  assert.deepEqual(card.strengths, ['10 mg/mL']);
+  assert.deepEqual(card.packConflict, {labelMl:[60], quantityMl:[6]});
+  assert.equal(card.source, disputed.productUrl);
+  assert.match(renderInfoResult(exact, 'Rede'), /Volume não confirmado.*60 mL.*6 mL/);
+  assert.doesNotMatch(renderInfoResult(exact, 'Rede'), /Nenhuma apresentação/);
+  const broad = await call('Marca em gotas');
+  assert.deepEqual(broad.products.map(p => p.sku), ['menor']);
+  assert.equal(broad.unconfirmedProducts.length, 1);
+  assert.deepEqual((await call('Marca em gotas', {page:1, limit:1})).products, broad.products);
+  assert.deepEqual((await call('Marca em gotas', {page:2, limit:1})).unconfirmedProducts, broad.unconfirmedProducts);
+  assert.equal((await call('Marca em gotas 90 mL', {}, [])).status, 'no_match');
+  // A local label can document the conflict independently of a reference match.
+  assert.deepEqual((await call('Marca em gotas 60 mL', {}, [])).unconfirmedProducts, exact.unconfirmedProducts);
+  const direct = await catalogInfo({retailer:'partner', queries:[disputed.sku]},
+    {facts:async () => [disputed]});
+  assert.equal(direct.results[0].status, 'partial');
+  assert.deepEqual(direct.results[0].products[0].packConflict, card.packConflict);
 });
