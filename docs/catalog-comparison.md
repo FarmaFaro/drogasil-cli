@@ -24,7 +24,7 @@ Assessment of the November 2026 snapshot. The Actor collects anonymous storefron
 
 The original benchmark used the Actor's public schema. A paid run comparing row-by-row results and throughput against the Actor remains unmeasured. The hosted Apify platform also provides its own scheduler and dataset UI. Our deployment exposes the CLI, API and MCP for these workflows.
 
-[Snapshot usage](catalog-snapshots.md) · [Storefront field audit](storefront-audit.md) · [Exact-pack pilot](local-price-pilot.md) · [Four-chain API](https://github.com/godely/farmacias-br)
+[Snapshot usage](catalog-snapshots.md) · [Storefront field audit](storefront-audit.md) · [Exact-pack pilot](local-price-pilot.md) · [Four-chain API](https://github.com/farmafaro/farmacias-br)
 
 ## Reproduction
 
