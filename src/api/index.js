@@ -17,7 +17,7 @@ export { planPurchase } from './purchase.js';
 export { productInfo, medicationType } from './product-info.js';
 export { getMedicationInfo } from './medication-info.js';
 export { searchStockWindows, stockQuantity, STOCK_RADIUS_KM } from './stock-search.js';
-export { collectSnapshot, readSnapshot } from '../snapshots/index.js';
+export { collectSnapshot, readSnapshot, withSnapshotDatabase } from '../snapshots/index.js';
 export { compareRetailPrices, samePack, agreeOnRetailPack } from './retail-prices.js';
 export { routeFinder } from './purchase-plans.js';
 export { getStoreDirectory } from './store-directory.js';

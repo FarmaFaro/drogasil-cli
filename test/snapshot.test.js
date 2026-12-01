@@ -3,8 +3,31 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { collectSnapshot, readSnapshot } from '../src/snapshots/index.js';
+import { collectSnapshot, readSnapshot, withSnapshotDatabase } from '../src/snapshots/index.js';
 import { catalogSnapshot } from '../src/retailers/catalog.js';
+
+test('simultaneous account collections use separate databases through background completion and reading', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'snapshot-accounts-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const databases = ['first', 'second'].map(name => path.join(dir, name, 'snapshots.sqlite3'));
+  const source = {
+    search: async () => ({hits:[{sku:'123'}], nbPages:1}),
+    read: async ({sku}, searchQuery) => ({snapshot:{sku, searchQuery}}),
+  };
+  const runs = await Promise.all(databases.map((database, index) => withSnapshotDatabase(database,
+    () => collectSnapshot(['term' + index], {background:true}, source))));
+  await Promise.all(databases.map(async (database, index) => {
+    const read = id => withSnapshotDatabase(database, () => readSnapshot(id));
+    let page;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      page = await read(runs[index].runId);
+      if (page.state !== 'running') break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.equal(page.records[0]?.searchQuery, 'term' + index);
+    await assert.rejects(read(runs[1 - index].runId), /Unknown snapshot run/);
+  }));
+});
 
 test('paginated reads stay consistent with concurrent SQLite commits and collector exits', async () => {
   const { execFileSync } = await import('node:child_process');
