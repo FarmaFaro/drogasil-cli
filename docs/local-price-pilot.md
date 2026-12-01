@@ -8,6 +8,6 @@ Drogasil's anonymous displayed price is listed separately from price offers veri
 
 ## Coverage across cities
 
-The integrated MCP uses [Pague Menos](https://github.com/godely/paguemenos-cli) and [Drogaria São Paulo](https://github.com/godely/drogariasaopaulo-cli) as partner catalogs. Each adapter checks its retailer’s fulfillment service for the supplied CEP.
+The integrated MCP uses [Pague Menos](https://github.com/farmafaro/paguemenos-cli) and [Drogaria São Paulo](https://github.com/farmafaro/drogariasaopaulo-cli) as partner catalogs. Each adapter checks its retailer’s fulfillment service for the supplied CEP.
 
 In the two-city acceptance check, Drogasil SKU 81128 returned verified offers from Pague Menos and Drogaria São Paulo in both Recife and São Paulo. Repeat these comparisons with a CEP supplied for each city. The tools have no default city. Exact GTIN lookups can also use the first retailer with corroborating presentation details when the Drogasil catalog is missing or unavailable. Numeric internal SKUs refer to Drogasil unless using a sibling's own CLI.

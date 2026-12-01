@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: godely/farmacias-br
+          repository: farmafaro/farmacias-br
           ref: main
           path: partner-acceptance
           persist-credentials: false
@@ -90,12 +90,12 @@ jobs:
       - run: node scripts/parity/cli.mjs drogasil bin/drogasil.js --strict
       - uses: actions/checkout@v4
         with:
-          repository: godely/paguemenos-cli
+          repository: farmafaro/paguemenos-cli
           ref: ${{ matrix.pm }}
           path: partners/paguemenos
       - uses: actions/checkout@v4
         with:
-          repository: godely/drogariasaopaulo-cli
+          repository: farmafaro/drogariasaopaulo-cli
           ref: ${{ matrix.dsp }}
           path: partners/drogariasaopaulo
       - name: Check both standalone clients against the Drogasil contract

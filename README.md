@@ -95,7 +95,7 @@ The library and MCP return `coverage.checkedStores`, `coverage.radiusKm` and `co
 
 ## Library
 
-Install from GitHub with `npm install github:godely/drogasil-cli`. The equivalent of
+Install from GitHub with `npm install github:farmafaro/drogasil-cli`. The equivalent of
 `drogasil compare "Frontal 2mg" --cep 01001-000` is:
 
 ```js
