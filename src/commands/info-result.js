@@ -2,22 +2,10 @@ const unknown = 'não confirmado';
 const yesNo = value => value == null ? unknown : value ? 'sim' : 'não';
 const list = value => [value].flat().filter(Boolean).join(', ') || unknown;
 
-export function renderInfoResult(result, retailer) {
-  const lines = [result.query];
-  const national = result.brazil;
-  if (national) {
-    lines.push(national.scope);
-    for (const p of national.presentations) {
-      lines.push([p.name, p.ingredient, p.strength, p.form, p.route, p.release, p.pack].filter(Boolean).join(' · '), p.source);
-    }
-    if (!national.presentations.length && !national.lookupFailed)
-      lines.push('Apresentações nacionais: ' + unknown, national.lookup);
-  }
-  if (result.nationalStatus === 'source_failed' || national?.lookupFailed)
-    lines.push('Falha ao consultar as apresentações nacionais.', national?.lookup);
-
-  if (result.products.length || result.unconfirmedProducts?.length) lines.push('Catálogo ' + retailer);
-  for (const p of [...result.products, ...(result.unconfirmedProducts ?? [])]) {
+function appendCatalogProducts(lines, heading, products) {
+  if (!products?.length) return;
+  lines.push(heading);
+  for (const p of products) {
     lines.push([p.name, p.type].filter(Boolean).join(' · '));
     if (p.manufacturer) lines.push('Fabricante: ' + p.manufacturer);
     if (p.manufacturerClaims?.length) lines.push('Fabricante não confirmado. As fontes citam ' +
@@ -38,11 +26,30 @@ export function renderInfoResult(result, retailer) {
     for (const url of new Set([p.source, p.presentationSource, p.manufacturerSource,
       ...(p.manufacturerClaims ?? []).map(claim => claim.url), rx.rule, rx.stripeRule].filter(Boolean))) lines.push(url);
   }
-  if (result.status === 'source_failed') lines.push('Falha ao consultar o catálogo de ' + retailer + '.');
-  if (result.status === 'partial') lines.push('Consulta parcial ao catálogo de ' + retailer + '.');
-  if (['unknown_sku','no_match','no_reference'].includes(result.status))
+}
+
+export function renderInfoResult(result, retailer) {
+  const lines = [result.query];
+  const national = result.brazil;
+  if (national) {
+    lines.push(national.scope);
+    for (const p of national.presentations) {
+      lines.push([p.name, p.ingredient, p.strength, p.form, p.route, p.release, p.pack].filter(Boolean).join(' · '), p.source);
+    }
+    if (!national.presentations.length && !national.lookupFailed)
+      lines.push('Apresentações nacionais: ' + unknown, national.lookup);
+  }
+  if (result.nationalStatus === 'source_failed' || national?.lookupFailed)
+    lines.push('Falha ao consultar as apresentações nacionais.', national?.lookup);
+
+  appendCatalogProducts(lines, 'Catálogo ' + retailer, result.products);
+  appendCatalogProducts(lines, 'Apresentações não confirmadas no catálogo de ' + retailer, result.unconfirmedProducts);
+  const catalogStatus = result.catalogStatus ?? result.status;
+  if (catalogStatus === 'source_failed') lines.push('Falha ao consultar o catálogo de ' + retailer + '.');
+  if (catalogStatus === 'partial') lines.push('Consulta parcial ao catálogo de ' + retailer + '.');
+  if (['unknown_sku','no_match','no_reference'].includes(catalogStatus))
     lines.push('Nenhuma apresentação encontrada no catálogo de ' + retailer + '.');
-  if (result.status === 'ambiguous') lines.push('Confirme o nome: ' + (result.nameCandidates ?? result.ingredientCandidates ?? []).join(', '));
+  if (catalogStatus === 'ambiguous') lines.push('Confirme o nome: ' + (result.nameCandidates ?? result.ingredientCandidates ?? []).join(', '));
   return lines.filter(Boolean).join('\n');
 }
 

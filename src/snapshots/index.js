@@ -88,9 +88,9 @@ export async function collectSnapshot(queries = [DEFAULT_SNAPSHOT_QUERY], { maxI
       }
     };
     let lastStart = -Infinity;
-    async function attempt(counter, readSource) {
+    async function attempt(counter, usePacing, readSource) {
       for (let retries = 0; ; retries++) {
-        if (!sources.search && !sources.read) {
+        if (usePacing) {
           const wait = lastStart + 750 - performance.now();
           if (wait > 0) await sleep(Math.ceil(wait));
           lastStart = performance.now();
@@ -109,14 +109,14 @@ export async function collectSnapshot(queries = [DEFAULT_SNAPSHOT_QUERY], { maxI
       collection: for (const query of new Set(queries.map(q => q.trim()))) {
         for (let page = 0; page < 30; page++) {
           stats.searchPages++;
-          const data = await attempt('searchRequests', () => search(query, {hitsPerPage:100, page, onResponseBytes:onBytes}));
+          const data = await attempt('searchRequests', search === searchProducts, () => search(query, {hitsPerPage:100, page, onResponseBytes:onBytes}));
           for (const hit of data.hits) {
             stats.rowsScanned++;
             const sku = String(hit.sku);
             if (!/^\d+$/.test(sku)) { stats.invalidSkus++; continue; }
             if (/^(service|serviço)$/i.test(hit.type ?? '')) { stats.skippedServices++; continue; }
             if (seen.has(sku)) { stats.skippedDuplicates++; continue; }
-            const {snapshot, html} = await attempt('productRequests', () => read(hit, query, onProductBytes));
+            const {snapshot, html} = await attempt('productRequests', read === readStorefront, () => read(hit, query, onProductBytes));
             stats.productPageBytes += Buffer.byteLength(html ?? '');
             await store({ op: 'row', id, row: snapshot });
             seen.add(sku);
