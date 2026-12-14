@@ -93,6 +93,23 @@ If every requested SKU has an explicit zero at every checked branch, the CLI rep
 
 The library and MCP return `coverage.checkedStores`, `coverage.radiusKm` and `coverage.canExpand`. After consent, send the same origin, SKUs and preferences with `expandSearch: true`. The wider lookup uses directory coordinates and additional stock windows. It lists up to ten participating branches with enough stock, nearest first. Distances are straight-line estimates from the original location. For a CEP, the search uses the retailer’s distances to nearby branches to bound the distance to each new one. If it cannot verify coverage at the boundary or a stock lookup fails, it reports partial coverage. Branch phone numbers appear when the directory supplies them. Call to confirm availability before travelling.
 
+## Drogasil GraphQL API
+
+Stock and the store directory come from `POST https://www.drogasil.com.br/api/next/product-hub/graphql`, sent with the header `origin: https://www.drogasil.com.br`. The client is `src/api/graphql.js`.
+
+| Operation | Use | Notes |
+| --- | --- | --- |
+| `getNearbyStockByLatLong(products, latitude, longitude, logotype)` | Preferred stock lookup | Latitude and longitude are strings. The API chooses how many branches to check. |
+| `getNearbyStockByZipCode(products, zipcode, logotype, maxQuantityBranchSearch)` | Stock lookup when only a CEP is known | `maxQuantityBranchSearch` is a string from `"3"` to `"30"`. It caps the branches checked, not the rows returned. |
+| `getNearbyStockByZipCodeV2` | Not used | It ignores `quantity` without an error. |
+| `stores(input: { currentPage, pageSize })` | Full store directory | 2,292 stores when measured, so one page of 3,000 covers it today. Keep paging. `items[].id` matches `branch.id` in the stock results, and `address.latitude` and `address.longitude` give each branch's position. |
+
+- `logotype` is always `DROGASIL`. The same API serves Droga Raia stores with `RAIA`, which `drogaraia-cli` uses.
+- Each product is `{ sku, quantity }`. With `quantity`, only branches with at least that many units are returned. Without it, branches with zero units are included.
+- `branch.distanceKMFromSearch` is a straight-line (haversine) distance from Drogasil's own placement of the search origin to the directory coordinates, so it can be recomputed offline from any origin (`src/geo.js`). For a CEP, Drogasil chooses the point. Other chains can place the same CEP at a different point; in one check in December 2026 the gap was a few hundred metres.
+- "Filial próxima sem estoque" and "Endereço não encontrado!" arrive as GraphQL errors with `extensions.exception.status` 404 and `data: null`. An unknown SKU produces the same "sem estoque" error, so check the SKU in Algolia when the difference matters.
+- The Saturday opening field is spelled `hourOpenSaTurday`, with a capital T, in the schema.
+
 ## Library
 
 Install from GitHub with `npm install github:farmafaro/drogasil-cli`. The equivalent of
