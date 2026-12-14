@@ -39,63 +39,84 @@ for (const [label, args, expected, fixture] of [
 ]) {
   if (run(args, fixture).status !== expected) gaps.push('exit: ' + label);
 }
-const strict = process.argv.slice(4).some(flag => flag === '--strict' || flag === '--candidate');
-if (strict) {
-  const directoryArgs = ['stores','--lat','1','--lon','1'];
-  const directory = run([...directoryArgs,'--json'],'directory');
-  assert.equal(directory.status,0,name+' directory exit');
-  const branches = JSON.parse(directory.stdout);
-  assert.deepEqual(branches.map(row => String(row.id)),['1','2'],name+' directory order');
-  assert.equal(branches[0].distanceKm,0);
-  assert.ok(branches[1].distanceKm > 0);
-  assert.match(JSON.stringify(branches[0].openingHours),/08:00/);
-  const human = run(directoryArgs,'directory');
-  assert.equal(human.status,0);
-  assert.match(human.stdout,/Centro 1/);
-  assert.match(human.stdout,/20:00/);
-  const optionCases = [
-    [['compare', '1', '--store', 'nearest'], /--store.*nearest.*(?:location|origin)/i],
-    [['compare', '1', '--expand'], /--expand.*(?:location|origin)/i],
-    [['plan', '1', '--lat', '1', '--lon', '1', '--store', 'nearest', '--expand'], /--expand.*(?:across stores|--store)/i],
-    [['compare', '1', '--lat', '1', '--lon', '1', '--store', 'arbitrary'], /--store.*nearest/i],
-    [['stock', '1', '--lat', '1', '--lon', '1', '--max-branches', '3'], /--max-branches.*cep/i],
-    [['stock', '1', '--cep', '01001000', '--all', '--min-qty', '1'], /--all.*(?:--min-qty|minimum quantity)/i],
-    [['stock', '1', '--cep', '01001000', '--max-branches', '31'], /--max-branches.*\b3\b.*\b30\b/i],
-  ];
-  for (const [args, expectedError] of optionCases) {
-    if (run(args).status !== 1) gaps.push('expected usage exit: ' + args.join(' '));
-    const result = run([...args, '--json']);
-    let message;
-    try {
-      message = JSON.parse(result.stdout)?.error;
-    } catch {
-      // Empty stdout and terminal text are both invalid JSON responses.
-    }
-    if (result.status !== 1 || typeof message !== 'string' || !expectedError.test(message)) {
-      gaps.push('expected JSON option error: ' + args.join(' '));
-    }
+const directoryArgs = ['stores','--lat','1','--lon','1'];
+const directory = run([...directoryArgs,'--json'],'directory');
+assert.equal(directory.status,0,name+' directory exit');
+const branches = JSON.parse(directory.stdout);
+assert.deepEqual(branches.map(row => String(row.id)),['1','2'],name+' directory order');
+assert.equal(branches[0].distanceKm,0);
+assert.ok(branches[1].distanceKm > 0);
+assert.match(JSON.stringify(branches[0].openingHours),/08:00/);
+const human = run(directoryArgs,'directory');
+assert.equal(human.status,0);
+assert.match(human.stdout,/Centro 1/);
+assert.match(human.stdout,/20:00/);
+const optionCases = [
+  [['compare', '1', '--store', 'nearest'], /--store.*nearest.*(?:location|origin)/i],
+  [['compare', '1', '--expand'], /--expand.*(?:location|origin)/i],
+  [['plan', '1', '--lat', '1', '--lon', '1', '--store', 'nearest', '--expand'], /--expand.*(?:across stores|--store)/i],
+  [['compare', '1', '--lat', '1', '--lon', '1', '--store', 'arbitrary'], /--store.*nearest/i],
+  [['stock', '1', '--lat', '1', '--lon', '1', '--max-branches', '3'], /--max-branches.*cep/i],
+  [['stock', '1', '--cep', '01001000', '--all', '--min-qty', '1'], /--all.*(?:--min-qty|minimum quantity)/i],
+  [['stock', '1', '--cep', '01001000', '--max-branches', '31'], /--max-branches.*\b3\b.*\b30\b/i],
+];
+for (const [args, expectedError] of optionCases) {
+  if (run(args).status !== 1) gaps.push('expected usage exit: ' + args.join(' '));
+  const result = run([...args, '--json']);
+  let message;
+  try {
+    message = JSON.parse(result.stdout)?.error;
+  } catch {
+    // Empty stdout and terminal text are both invalid JSON responses.
   }
-  for (const limit of ['1','51','100','1000']) {
-    // The second page avoids first-page spelling suggestions. The source is empty.
-    const args=['search','1234567','--page','2','--limit',limit];
-    for(const suffix of [[],['--json']]) {
-      const page=run([...args,...suffix]);
-      if(page.status!==0) gaps.push('search: completed empty page, limit '+limit+(suffix.length?' JSON':' terminal'));
-      else if(suffix.length) {
-        const value=JSON.parse(page.stdout);
-        assert.deepEqual(Array.isArray(value)?value:value.hits,[]);
-      }
+  if (result.status !== 1 || typeof message !== 'string' || !expectedError.test(message)) {
+    gaps.push('expected JSON option error: ' + args.join(' '));
+  }
+}
+for (const limit of ['1','51','100','1000']) {
+  // The second page avoids first-page spelling suggestions. The source is empty.
+  const args=['search','1234567','--page','2','--limit',limit];
+  for(const suffix of [[],['--json']]) {
+    const page=run([...args,...suffix]);
+    if(page.status!==0) gaps.push('search: completed empty page, limit '+limit+(suffix.length?' JSON':' terminal'));
+    else if(suffix.length) {
+      const value=JSON.parse(page.stdout);
+      assert.deepEqual(Array.isArray(value)?value:value.hits,[]);
     }
   }
 }
 const batch = run(['product', '999999999','999999998','999999999','--json']);
 if (batch.status !== 3 || JSON.stringify(JSON.parse(batch.stdout || 'null')) !== '[null,null,null]') gaps.push('product: ordered missing slots');
+for (const skus of [['202','101','202'], ['202','999','101','202','999']]) {
+  const exit = skus.includes('999') ? 3 : 0;
+  const args = ['product', ...skus];
+  const result = run([...args,'--json'], 'product-batch');
+  assert.equal(result.status, exit, name+' product batch exit');
+  const slots = JSON.parse(result.stdout);
+  assert.equal(slots.length, skus.length, name+' product batch length');
+  for (const [i, sku] of skus.entries()) {
+    if (sku === '999') {
+      assert.equal(slots[i], null, name+' missing product at '+i);
+    } else if (name === 'drogasil') {
+      assert.equal(String(slots[i].sku), sku, 'Drogasil product at '+i);
+    } else {
+      const offers = slots[i];
+      assert.deepEqual(offers.map(row => String(row.sku)), sku === '101' ? [sku,sku] : [sku]);
+      assert.deepEqual(offers.map(row => row.sellerId).sort(), sku === '101' ? ['1','2'] : ['1']);
+    }
+  }
+  const human = run(args, 'product-batch');
+  assert.equal(human.status, exit, name+' human product batch exit');
+  const labels = [...human.stdout.matchAll(/Produto (?:Alfa|Beta)|not found/g)].map(match => match[0]);
+  assert.deepEqual(labels, skus.flatMap(sku => {
+    if (sku === '999') return ['not found'];
+    if (sku === '202') return ['Produto Beta'];
+    return name === 'drogasil' ? ['Produto Alfa'] : ['Produto Alfa','Produto Alfa'];
+  }), name+' product batch display order');
+}
 gaps.sort();
 if (process.argv.includes('--print')) console.log(JSON.stringify(gaps, null, 2));
 else {
-  const known = JSON.parse(await readFile(new URL('./gaps.json', import.meta.url)));
   console.log(name + ': ' + gaps.length + ' open checks\n' + gaps.join('\n'));
-  const allowed=strict ? [] : known[name];
-  const regressions=gaps.filter(gap=>!allowed.includes(gap) && !allowed.includes(gap.split(' --')[0]));
-  assert.deepEqual(regressions, [], 'Untracked CLI parity regression');
+  assert.deepEqual(gaps, [], 'CLI parity regression');
 }

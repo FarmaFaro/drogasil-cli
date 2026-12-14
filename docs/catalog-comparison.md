@@ -32,7 +32,7 @@ On November 28, a live catalog check used a single storefront term (`shampoo`) f
 
 The check read each saved run twice through `pharmacy_read_snapshot`. The full read checked presence of the 15 fields declared by Actor build 0.1.9 and the types of their non-null values. The second used the ten fields in the build's `storages.dataset.views.overview.transformation.fields`. All 27 projections reproduced the values and column order, including null discounts. This verifies compatibility with the published dataset and its summary view. Comparing offers collected by the two services at the same time still requires an Actor run. [Public Actor build definition](https://api.apify.com/v2/actor-builds/ydxs5W3tyM6wV4aGh)
 
-[Snapshot usage](catalog-snapshots.md) · [Storefront field audit](storefront-audit.md) · [Exact-pack pilot](local-price-pilot.md) · [Farmácias BR](https://github.com/godely/farmacias-br)
+[Snapshot usage](catalog-snapshots.md) · [Storefront field audit](storefront-audit.md) · [Exact-pack pilot](local-price-pilot.md) · [Farmácias BR](https://github.com/farmafaro/farmacias-br)
 
 ## Comparing the two collectors
 

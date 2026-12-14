@@ -2,7 +2,7 @@ import { getProductsBySku, searchProducts } from './algolia.js';
 import { resolveMedication, fold } from './medications.js';
 import { medicationType } from './product-info.js';
 import { brazilianPresentations, prescriptionInfo } from './regulatory-info.js';
-import { catalogQuery, documentedDrops, presentationSearchTerms, labelDescription, matchesRequest, requestsDrops, requestsSublingual } from './presentation-label.js';
+import { catalogQuery, unitPackRequest, documentedDrops, presentationSearchTerms, labelDescription, matchesRequest, requestsDrops, requestsSublingual } from './presentation-label.js';
 
 const attributes = ['eanCode', 'sku', 'name', 'url', 'isActive', 'brand', 'details', 'filters.Forma farmacêutica',
   'filters.Via de administração', 'filters.Marca', 'filters.Tipo de medicamento', 'filters.Medicamentos genéricos',
@@ -52,7 +52,7 @@ export function medicationFacts(product) {
   });
   const source = typeof product.url === 'string' && /^[\w%-][\w%./-]*\.html$/i.test(product.url) ?
     'https://www.drogasil.com.br/' + product.url : null;
-  return { sku: String(product.sku), name: title, type: medicationType(product), registration: details.ms ?? null,
+  return { sku: String(product.sku), gtin: product.eanCode == null ? null : String(product.eanCode), name: title, type: medicationType(product), registration: details.ms ?? null,
     manufacturer:details.fabricante ?? null, manufacturerSource:details.fabricante ? source : null,
     ingredients, form: drops ? dropForm : form,
     route, ...(routeConflict && {routeStatus:'conflicting_evidence'}), release, pack, source,
@@ -69,7 +69,8 @@ export async function infoRecords(query) {
     const drops = requestsDrops(query);
     const requested = catalogQuery(name.suffix);
     const sublingual = requestsSublingual(query);
-    const term = drops || sublingual ? (name.filters ? '' : presentationSearchTerms(requested)) : name.suffix;
+    const checkPresentation = sublingual || Boolean(unitPackRequest(requested));
+    const term = drops || checkPresentation ? (name.filters ? '' : presentationSearchTerms(requested)) : name.suffix;
     const first = await searchProducts(term, opts);
     hits = first.hits.slice();
     for (let page = 1; page < first.nbPages; page++) {
@@ -83,7 +84,7 @@ export async function infoRecords(query) {
           details:{...product.details, dosageList:fact.ingredients.map(ingredient => ingredient.strength)}};
         return !requested || matchesRequest(evidence, requested);
       });
-    } else if (sublingual) {
+    } else if (checkPresentation) {
       hits = hits.filter(product => matchesRequest(product, requested));
     } else if (name.kind === 'text') {
       const terms = fold(query).split(/\s+/);

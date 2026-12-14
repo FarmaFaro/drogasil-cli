@@ -108,3 +108,16 @@ test('a literal retail brand and product line can resolve a non-medication prefi
     assert.deepEqual(await adapter.search(query),[]);
   }
 });
+
+test('a brand between two line words still requires the documented line and volume',()=>{
+  const query = 'soro Dauf Pro de 500 mL';
+  const intent = {kind:'text', name:'soro', suffix:'dauf pro de 500 ml', requireRetailBrandLine:true};
+  const target = {brand:'Dauf', name:'Solução Fisiológica Dauf Pro Soro 0,9% 500ml'};
+  assert.ok(verifiedRow(target,intent), query);
+  for (const row of [
+    {...target,name:target.name.replace('500ml','100ml')},
+    {...target,name:target.name.replace('Pro Soro','Soro Infantil')},
+    {...target,name:'Kit 2 x '+target.name},
+    {...target,brand:'Outra marca'},
+  ]) assert.equal(verifiedRow(row,intent),undefined);
+});
