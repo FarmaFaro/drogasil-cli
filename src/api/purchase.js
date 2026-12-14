@@ -23,6 +23,7 @@ function normalizeItem(input) {
   }
   if (selectedSku != null && !/^\d+$/.test(selectedSku)) throw new TypeError('selectedSku must be numeric');
   return { query: item.query.trim(), quantity, brand: brand?.trim(), genericOnly, ...(includeGenerics === undefined ? {} : { includeGenerics }),
+    ...(item.excludedBySelection === true && {excludedBySelection:true}),
     selectedSku: selectedSku == null ? undefined : String(selectedSku) };
 }
 
@@ -52,6 +53,7 @@ function catalogCandidates(result) {
 
 async function prepareItem(item, label, catalog, expandSku) {
   const table = { label, ...item, status: 'matches', rows: [], unavailable: [], unknown: [], failed: [] };
+  if (item.excludedBySelection) return {table:{...table,status:'selected_at_other_retailer'}, products:[]};
   let result;
   try { result = await catalog(item.query); } catch {
     table.status = 'catalog_lookup_failed';
@@ -152,7 +154,7 @@ export async function planPurchase(items, { origin, store, expandSku = false, co
   if (confirmBrands) {
     const pendingBrands = [];
     for (const [i, item] of normalized.entries()) {
-      if (item.includeGenerics !== undefined || item.genericOnly || item.brand || item.selectedSku) continue;
+      if (item.excludedBySelection || item.includeGenerics !== undefined || item.genericOnly || item.brand || item.selectedSku) continue;
       const name = await resolveMedication(item.query);
       if (name.kind === 'brand') pendingBrands.push({ label: tableLabel(i), name: name.name });
     }

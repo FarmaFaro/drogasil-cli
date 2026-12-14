@@ -1,10 +1,10 @@
 import { dcbNames as dcb, internationalNames } from './dcb.js';
 import { fold, resolveName, medicationIndex, distance, resolveMedication } from './medications.js';
-import { catalogQuery, documentedSublingual, normalizeSublingual, titleStartsWithTradeName } from './presentation-label.js';
+import { catalogQuery, unitPackRequest, matchesUnitPack, matchesStrengthComposition, expandSharedStrengthUnit, documentedSublingual, normalizeSublingual, titleStartsWithTradeName } from './presentation-label.js';
 
 export const isDcbName = term => dcb.has(fold(term));
 const clean = value => fold(value ?? '').replace(/(\d),(?=\d)/g, '$1.').replace(/\s+/g, ' ');
-const tokens = value => normalizeSublingual(clean(value)).match(/\d+(?:\.\d+)?\s*(?:mcg|mg|ml|ui|g|%)(?:\s*\/\s*(?:ml|g|h|dose))?|[a-z]+|\d+(?:\.\d+)?/g)?.map(t=>t.replace(/\s/g,'')) ?? [];
+const tokens = value => expandSharedStrengthUnit(normalizeSublingual(clean(value))).match(/\d+(?:\.\d+)?\s*(?:mcg|mg|ml|ui|g|%)(?:\s*\/\s*(?:ml|g|h|dose))?|[a-z]+|\d+(?:\.\d+)?/g)?.map(t=>t.replace(/\s/g,'')) ?? [];
 const contains = (list, part) => part.length > 0 && list.some((_,i) => part.every((word,j)=>list[i+j]===word));
 const unitDose = word => /^\d+(?:\.\d+)?(?:mg|mcg|g|ui|%)(?:\/|$)/.test(word);
 
@@ -59,11 +59,29 @@ export function alternativeNames(terms, query, declined, limit = 7) {
   return alternatives;
 }
 
+// A retailer can suggest just a name when the shopper also specified a pack.
+// Keep the requested suffix on a bare name. A different supplied presentation
+// must not silently replace the original one.
+export async function alternativeQueries(terms, query, declined, limit = 7, intentFor = medicationIntent) {
+  const candidates = alternativeNames(terms, query, declined, terms.length);
+  if (!candidates.length || !/\s/.test(query.trim())) return candidates.slice(0, limit);
+  const {suffix} = await intentFor(query);
+  if (!suffix) return candidates.slice(0, limit);
+  const wanted = tokens(suffix).join(' ');
+  const choices = [];
+  for (const term of candidates) {
+    const candidate = await intentFor(term);
+    if (!candidate.suffix) choices.push(term + ' ' + suffix);
+    else if (tokens(candidate.suffix).join(' ') === wanted) choices.push(term);
+  }
+  return alternativeNames(choices, query, declined, limit);
+}
+
 export async function medicationIntent(input, getIndex = medicationIndex) {
   const query = clean(input);
   if (!query || /^\d+$/.test(query)) return {kind:'text', name:query, suffix:'', suggestions:[]};
   const words = query.split(' ');
-  const names = await getIndex().catch(() => ({ingredient:new Map(),brand:new Map()}));
+  const names = await getIndex(query).catch(() => ({ingredient:new Map(),brand:new Map()}));
   for (let i=words.length; i>0; i--) {
     const name = words.slice(0,i).join(' '), suffix = words.slice(i).join(' ');
     if (isDcbName(name) || names.ingredient.has(name)) return {kind:'ingredient',name,suffix,suggestions:[]};
@@ -115,12 +133,12 @@ export async function medicationIntent(input, getIndex = medicationIndex) {
     suggestions:[...suggested].slice(0,50).map(name=>[name,suffix].filter(Boolean).join(' '))};
 }
 
-// An explicitly named retail brand can be before or after its product line.
+// Shoppers can place the retail brand anywhere in the product line.
 // Require the complete brand beside the line on the actual pack title. This
 // evidence is for a literal shopping name, never ingredient equivalence.
 export function matchesRetailBrandLine(row, query) {
   const input = tokens(query), title = tokens(row.name), brand = tokens(row.brand);
-  if (!brand.length || !contains(input,brand) || !contains(title,brand)) return false;
+  if (!brand.length || !contains(title,brand)) return false;
   const measure = input.findIndex(word => /^\d/.test(word));
   const names = measure === -1 ? input : input.slice(0,measure);
   // A package volume may follow the line. Dose, combination, pack count or
@@ -130,10 +148,10 @@ export function matchesRetailBrandLine(row, query) {
   const label = clean(row.name);
   if (/\b(?:kit|combo|sem|para|compativel|refil|acessorio)\b/.test(label) ||
       /\b[2-9]\d*\s*(?:x|frascos?|unidades?)\b|\b\d+\s*x\s*\d/.test(label)) return false;
-  const startsWithBrand = brand.every((word,i)=>names[i] === word);
-  const endsWithBrand = brand.every((word,i)=>names[names.length-brand.length+i] === word);
-  if (!startsWithBrand && !endsWithBrand) return false;
-  const line = startsWithBrand ? names.slice(brand.length) : names.slice(0,-brand.length);
+  if (measure !== -1 && names.at(-1) === 'de') names.pop();
+  const brandStart = names.findIndex((_,i)=>brand.every((word,j)=>names[i+j] === word));
+  if (brandStart === -1) return false;
+  const line = [...names.slice(0,brandStart), ...names.slice(brandStart+brand.length)];
   if (line.length < 2 || line.some(word=>!/^\p{L}+$/u.test(word))) return false;
   const variants = line.length === 2 ? [line,[line[1],line[0]]] : [line];
   return variants.some(words=>contains(title,[...brand,...words]) || contains(title,[...words,...brand]));
@@ -152,7 +170,11 @@ export function verifiedRow(row, intent, { ingredients = [], evidence } = {}) {
     if (!matchesRetailBrandLine(row,intent.name+' '+intent.suffix)) return;
     return {...row,activeIngredients:ingredients};
   }
-  const title = tokens(row.name), requested = tokens(intent.name), rest = tokens(catalogQuery(intent.suffix ?? ''));
+  const suffix = catalogQuery(intent.suffix ?? '');
+  if (!matchesStrengthComposition(row, suffix, ingredients)) return;
+  const units = unitPackRequest(suffix);
+  if (units && !matchesUnitPack(row, units.count)) return;
+  const title = tokens(row.name), requested = tokens(intent.name), rest = tokens(units?.terms ?? suffix);
   // An ingredient appearing after "sem" or "para" describes the product,
   // but does not establish its composition. Accept a leading identity only.
   const prefix = title.slice(0, title.indexOf(requested[0]));
@@ -170,7 +192,7 @@ export function verifiedRow(row, intent, { ingredients = [], evidence } = {}) {
     row.facts?.['Forma Farmacêutica'] ?? row.facts?.Apresentação,
     row.facts?.['Via de Administração'] ?? row.facts?.['Forma de Administração']) : title.includes(word);
   if (!qualifiers.filter(w=>!['da','do','de','com','em'].includes(w)).every(supportsTerm)) return;
-  if (rest.some(unitDose) && (title.filter(unitDose).length > 1 || /\+/.test(row.name))) {
+  if (intent.kind === 'ingredient' && rest.some(unitDose) && new Set(title.filter(unitDose)).size > 1) {
     if (!rest.filter(unitDose).every(dose=>contains(title,[...requested,dose]))) return;
   }
   if (intent.kind === 'brand' && titleStartsWithTradeName(row.name,intent.name)) {

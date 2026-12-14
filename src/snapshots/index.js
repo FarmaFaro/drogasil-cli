@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -8,6 +9,12 @@ import { readStorefront } from '../api/storefront.js';
 import { partnerSnapshotRecord } from '../retailers/snapshot-record.js';
 
 const storeScript = fileURLToPath(new URL('./db.py', import.meta.url));
+const snapshotDatabase = new AsyncLocalStorage();
+
+// Background collection inherits the same database as the caller that started it.
+export function withSnapshotDatabase(database, callback) {
+  return snapshotDatabase.run(database, callback);
+}
 export const DEFAULT_SNAPSHOT_QUERY = 'paracetamol';
 export const snapshotFields = Object.freeze([
   'sku', 'name', 'brand', 'categories', 'categoryPath', 'productUrl', 'currentPrice',
@@ -15,7 +22,9 @@ export const snapshotFields = Object.freeze([
   'searchQuery', 'sourceUrl', 'scrapedAt', 'retailerId', 'sellerId', 'offers', 'priceScope',
 ]);
 async function store(input) {
-  const child = spawn('python3', [storeScript], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const database = snapshotDatabase.getStore();
+  const env = database ? { ...process.env, DROGASIL_SNAPSHOT_DB: database } : process.env;
+  const child = spawn('python3', [storeScript], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   const output = [], errors = [];
   child.stdout.on('data', d => output.push(d));
   child.stderr.on('data', d => errors.push(d));

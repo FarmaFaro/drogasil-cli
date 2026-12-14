@@ -96,7 +96,7 @@ test('price-only comparisons rank exact online packs without calling a local ser
         {retailer, gtin, name:'Exemplo 750 mg 10 comprimidos', sku:'3', currentPrice:1},
       ]};
   }
-  const result = await compareRetailPrices(gtin, {includeDrogasil:false,
+  const result = await compareRetailPrices(gtin, {includeDrogasil:false, referenceProduct:{gtin,name,retailer:'B',sku:'2'},
     retailers:[provider('B',14), provider('C',null), provider('A',8)]});
   assert.deepEqual(localCalls,[]);
   assert.deepEqual(result.verifiedOffers,[]);
@@ -104,4 +104,49 @@ test('price-only comparisons rank exact online packs without calling a local ser
     ['A',8,[]], ['B',14,[]], ['C',null,[]],
   ]);
   assert.ok(result.checkedRetailers.every(r => r.status === 'online_only'));
+});
+
+const code = '4006381333931';
+const pack = (retailer, count) => ({retailer, gtin:code, sku:String(count), name:'Exemplo 2 mg '+count+' comprimidos',
+  priceScope:'anonymous_online', currentPrice:count});
+
+test('a barcode shared by disagreeing catalogs cannot select a pack by retailer order', async t => {
+  t.mock.method(globalThis,'fetch',async () => Response.json({results:[{hits:[]}]}));
+  let quotes = 0;
+  const providers = [pack('A',20),pack('B',30)].map(row=>({name:row.retailer,byGtin:async()=>[row],
+    local:async()=>{quotes++;return row;}}));
+  for (const retailers of [providers,[...providers].reverse()]) {
+    const result = await compareRetailPrices(code,{zipcode:'01001000',includeDrogasil:false,retailers});
+    assert.equal(result.status,'presentation_unconfirmed');
+    assert.deepEqual(result.candidates.map(row=>row.name).sort(),providers.map((_,i)=>pack('',i ? 30 : 20).name));
+    assert.deepEqual(result.onlineOffers,[]);
+    assert.deepEqual(result.verifiedOffers,[]);
+  }
+  assert.equal(quotes,0);
+});
+
+test('an explicitly selected pack survives a contradictory Drogasil reference and quotes only agreeing retailers', async t => {
+  const owner = pack('Owner',20), wrong = pack('Other',30);
+  const requests=[];
+  t.mock.method(globalThis,'fetch',async url=>{
+    requests.push(String(url));
+    return Response.json({results:[{hits:[{sku:'8',eanCode:code,name:wrong.name}]}]});
+  });
+  const quotes=[];
+  const retailers=[owner,wrong].map(row=>({name:row.retailer, byGtin:async()=>[row],
+    local:async()=>{quotes.push(row.retailer);return {...row,priceScope:'verified_for_cep'};}}));
+  const result=await compareRetailPrices(code,{zipcode:'01001000',retailers,referenceProduct:owner,includeGenerics:true});
+  assert.equal(result.reference.name,owner.name);
+  assert.deepEqual(quotes,['Owner']);
+  assert.deepEqual(result.verifiedOffers.map(row=>row.retailer),['Owner']);
+  assert.deepEqual(result.genericOptions,[]);
+  assert.deepEqual(result.checkedRetailers.map(r=>r.status),['presentation_unconfirmed','verified','presentation_unconfirmed']);
+  assert.equal(requests.length,1);
+});
+
+test('documented ingredients can contradict an otherwise identical barcode and tablet count', () => {
+  const first = {...pack('A',20),details:{activeIngredients:[{description:'Ingrediente A'}]}};
+  const second = {...pack('B',20),facts:{'Princípio Ativo':['Ingrediente B']}};
+  assert.equal(samePack(first,second),false);
+  assert.ok(samePack(first,{...second,facts:{'Princípio Ativo':['ingrediente a']}}));
 });

@@ -31,6 +31,24 @@ test('declining a single suggestion offers other terms without selecting a repla
   assert.equal(result.names,undefined);
 });
 
+test('an explicit alternative resumes the original list, with a bare yes insufficient to choose', async () => {
+  const answers = ['não', 'sim', '1'];
+  const result = await confirmCliNames(['produto anterior','amoxic','produto seguinte'], {
+    choicesFor:async q=>q === 'amoxic' ? ['amoxicilina'] : [], interactive:true,
+    ask:async()=>answers.shift(), suggest:async()=>['amoxicilina 200 mg', 'amoxil'], write:assert.fail,
+  });
+  assert.deepEqual(result.names, ['produto anterior','amoxil','produto seguinte']);
+  assert.equal(answers.length,0);
+});
+
+test('documented alternatives keep the original pack and exclude conflicting retailer suggestions', async () => {
+  const {alternativeQueries} = await import('../src/api/medication-catalog.js');
+  const terms=['Nome recusado 5 mg', 'Outra', 'Outra 5 mg, 20 comprimidos', 'Outra 10 mg, 20 comprimidos', 'Outra 5 mg, 10 comprimidos'];
+  const intent=async q=>({suffix:q.trim().split(/\s+/).slice(1).join(' ')});
+  const result=await alternativeQueries(terms,'trecho 5 mg, 20 comprimidos',['Nome recusado 5 mg'],7,intent);
+  assert.deepEqual(result,['Outra 5 mg, 20 comprimidos']);
+});
+
 test('a declined dose rejects other presentations of that name and keeps distinct documented terms', async () => {
   const {alternativeNames} = await import('../src/api/medication-catalog.js');
   const terms = ['loratadina','loratadina comprimidos','loratadina 5 mg','desloratadina','Desloratadina'];

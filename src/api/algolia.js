@@ -69,9 +69,17 @@ export async function getProductsBySku(skus, attributes) {
 
 const nameFacets = ['details.activeIngredients.description', 'filters.Marca'];
 
-// Split saturated facet windows by numeric SKU so rare names remain discoverable.
+export async function medicationBrandFacets(word) {
+  const field = 'filters.Marca';
+  const result = await runQuery({indexName:INDEX_NAME, query:word, filters:'categories.id=532',
+    hitsPerPage:'0', facets:[field], maxValuesPerFacet:1000});
+  return Object.keys(result.facets?.[field] ?? {});
+}
+
+// Numeric SKU windows extend the initial name list. Some catalog SKUs are strings.
 export async function medicationFacets() {
   const names = nameFacets.map(() => new Set());
+  let limitedBrands = false;
   async function collect(range) {
     const result = await runQuery({ indexName: INDEX_NAME, query: '', hitsPerPage: '0',
       filters: ['categories.id=532', ...range].join(' AND '),
@@ -81,6 +89,7 @@ export async function medicationFacets() {
       const values = Object.keys(result.facets?.[field] ?? {});
       for (const value of values) names[index].add(value);
       saturated ||= values.length >= 1000;
+      if (field === 'filters.Marca' && values.length >= 1000) limitedBrands = true;
     }
     if (saturated) {
       const { min, max } = result.stats?.sku ?? {};
@@ -91,5 +100,5 @@ export async function medicationFacets() {
     }
   }
   await collect([]);
-  return names.map(values => [...values]);
+  return {names:names.map(values => [...values]), limitedBrands};
 }

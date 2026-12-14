@@ -1,6 +1,6 @@
 import { fold, resolveMedication } from '../api/medications.js';
 import { documentedDrops, matchesLabeledDropRequest, requestsDrops } from '../api/presentation-label.js';
-import { matchesDropListing } from './drop-listing.js';
+import { conflictingDropListing, matchesDropListing } from './drop-listing.js';
 import { countedOffers } from './counted-offers.js';
 import { compareListedSimilar, compareRegisteredBrand } from './registered-packs.js';
 import { compareProducts, medicationType, samePack, searchProducts } from '../api/index.js';
@@ -22,7 +22,7 @@ const references = {
   compare: sku => compareProducts(sku,{resolveNames:true,includeUnpriced:true}),
 };
 
-async function findDropOffers(retailer,query,source,reference,includeGenerics) {
+async function findDropOffers(retailer,query,source,reference,includeGenerics,issues) {
   const selection = await reference.drops(query,includeGenerics);
   const allowed = new Set((selection.requestedBrandSkus ?? selection.referenceSkus ?? []).map(String));
   const eligible = selection.status === 'ambiguous' ? selection.candidates : selection.products;
@@ -35,7 +35,11 @@ async function findDropOffers(retailer,query,source,reference,includeGenerics) {
     const code = String(hit.eanCode);
     if (!validGtin(code)) continue;
     for (const row of await source.byGtin(code)) {
-      if (!matchesDropListing(hit,row)) continue;
+      if (!matchesDropListing(hit,row)) {
+        const conflict = conflictingDropListing(row, candidate => matchesDropListing(hit, candidate));
+        if (conflict) issues.set(row.sku, conflict);
+        continue;
+      }
       const key = JSON.stringify([row.sku,row.sellerId]);
       const ingredients = (hit.details?.activeIngredients ?? []).map(a=>a.description).filter(Boolean);
       offers.set(key,{...listed(row,retailer),role:original?'requested':'generic',
@@ -54,13 +58,22 @@ async function findDropOffers(retailer,query,source,reference,includeGenerics) {
 
 // The reference catalog establishes presentation equivalence. The selected retailer
 // must independently list every suggested generic with the same barcode and pack.
-export async function retailerComparison({retailer, query, includeGenerics}, source, reference = references) {
+export async function retailerComparison(args, source, reference = references) {
+  const issues = new Map();
+  const result = await compareListings(args, source, reference, issues);
+  if (!issues.size) return result;
+  const unresolved = result.status === 'no_match'
+    ? {status:'incomplete_presentation', missingFields:['bottle_volume']} : {};
+  return {...result, ...unresolved, presentationIssues:[...issues.values()]};
+}
+
+async function compareListings({retailer, query, includeGenerics}, source, reference, issues) {
   const exact = /^\d+$/.test(query);
   const wantsDrops = requestsDrops(query);
   let referenceFailure;
   if (wantsDrops && reference.drops && source.byGtin) {
     try {
-      const matched = await findDropOffers(retailer,query,source,reference,includeGenerics);
+      const matched = await findDropOffers(retailer,query,source,reference,includeGenerics,issues);
       if (matched) return matched;
     } catch (error) { referenceFailure=error; }
   }
@@ -73,7 +86,12 @@ export async function retailerComparison({retailer, query, includeGenerics}, sou
   }
   let discovery = exact ? await source.product(query) : await source.search(query,1,wantsDrops ? 50 : 2);
   if (wantsDrops) {
-    discovery = discovery.filter(p=>matchesLabeledDropRequest(p,query));
+    discovery = discovery.filter(row => {
+      if (matchesLabeledDropRequest(row, query)) return true;
+      const conflict = conflictingDropListing(row, candidate => matchesLabeledDropRequest(candidate, query));
+      if (conflict) issues.set(row.sku, conflict);
+      return false;
+    });
     if (!discovery.length && referenceFailure) throw referenceFailure;
   }
   const distinct = [...new Set(discovery.map(row=>row.sku))];
@@ -119,7 +137,7 @@ export async function retailerComparison({retailer, query, includeGenerics}, sou
   if (!includeGenerics) return result;
   const [anchor] = originals;
   if (!validGtin(anchor.gtin??'') || originals.some(r=>r.gtin!==anchor.gtin)) return {...result,status:'incomplete_presentation',missingFields:['verified_barcode']};
-  const registered = await compareListedSimilar(retailer, originals, query, source);
+  const registered = await compareListedSimilar(retailer, originals, query, source, discovery);
   if (registered) return {...result,...registered};
   let equivalents;
   try {

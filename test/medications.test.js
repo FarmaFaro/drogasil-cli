@@ -1,12 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nameIndex, resolveName } from '../src/api/medications.js';
+import { nameIndex, queryNameIndex, resolveName } from '../src/api/medications.js';
 import { medicationIntent, nameChoices } from '../src/api/medication-catalog.js';
 
 const index = nameIndex([
   ['Sulfato de Morfina Pentaidratado', 'Clonazepam', 'Cloridrato de Metformina', 'Paracetamol', 'Dipirona Sódica'],
   ['Frontal', 'Mounjaro', 'Tylenol'],
 ]);
+
+test('a brand absent from a saturated index is verified before shopping with its presentation intact', async () => {
+  const seen = [];
+  const namesFor = queryNameIndex(index, async word => {
+    seen.push(word);
+    return ['Veltrona Plus', 'Marca do anúncio'];
+  });
+  const query = 'Veltrona Plus 2 mg 30 comprimidos';
+  const [intent, names] = await Promise.all([medicationIntent(query, namesFor), namesFor(query)]);
+  assert.deepEqual(intent, {kind:'brand', name:'veltrona plus', suffix:'2 mg 30 comprimidos', suggestions:[]});
+  assert.match(resolveName(query, names).filters, /filters\.Marca:"Veltrona Plus"/);
+  assert.equal(names.brand.has('marca do anuncio'), false);
+  assert.equal(index.brand.has('veltrona plus'), false);
+  assert.deepEqual(seen, ['veltrona']);
+  assert.equal((await medicationIntent('morfi', namesFor)).kind, 'text');
+  await namesFor('paracetamol 750 mg');
+  await namesFor('acetaminophen');
+  assert.deepEqual(seen, ['veltrona', 'morfi']);
+});
+
+test('scoped brand lookup retries a failed request and a spelling remains a suggestion', async () => {
+  let calls = 0;
+  const namesFor = queryNameIndex(index, async () => {
+    if (++calls === 1) throw Error('temporary outage');
+    return ['Rivotril'];
+  });
+  await assert.rejects(namesFor('rivtoril'), /temporary outage/);
+  const intent = await medicationIntent('rivtoril 2 mg', namesFor);
+  assert.equal(intent.kind, 'text');
+  assert.ok(intent.suggestions.includes('rivotril 2 mg'));
+  assert.equal(calls, 2);
+});
 
 test('translations and spelling corrections resolve to the same structured catalog filter', () => {
   for (const [query, expected] of [
