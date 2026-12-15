@@ -20,7 +20,7 @@ Or run in place with `node ./bin/drogasil.js …`.
 |---|---|---|
 | `drogasil compare <name and strength or SKU>` | Algolia | Match catalog presentations and sort by reference price |
 | `drogasil info "<medication or SKU>" [--brazil]` | Medication catalog, Brazilian sources on request | Ingredients, presentations and prescription requirements |
-| `drogasil plan "<item A>" "<item B>" --cep CEP` | Catalog, stock and directory | Compare nearest stocked options, stops, round-trip distances and basket totals |
+| `drogasil plan "<item A>" "<item B>" --cep CEP` | Catalog, stock and directory | Compare nearest stocked options, stops, the distance from the origin to each stop and basket totals |
 | `drogasil search <query>` | Algolia | Name to SKU, with brand and reference price. `--page` starts at 1 |
 | `drogasil product <sku>…` | Algolia | Direct SKU lookup |
 | `drogasil stock <sku> --lat --lon` | GraphQL `getNearbyStockByLatLong` | Nearby stores with stock, nearest first |
@@ -213,7 +213,7 @@ After updating an existing Claude connector, use **Refresh tools list** in its p
 
 The MCP tool `plan_purchase` takes the same `items`, `origin`, and optional `store: "nearest"` in one call. Each numbered row shows the closest branch reporting enough packs for that line. The planner uses all checked branches for its trips and accounts for stock shared by multiple lines. Each pickup fills one line at one branch. When the whole basket cannot be filled, the planner maximizes the number of complete lines and identifies the remainder.
 
-The fewest-stores plan breaks ties by straight-line round-trip distance and then reference price. The cheapest plan breaks ties by number of stores and then distance. Missing prices yield unknown totals. Store-to-store distances use the directory coordinates. The stock service supplies distances from the origin. Large searches have a bounded computation budget. Check `searchComplete`, `priceIncomplete` and `stockIncomplete` before describing a plan as optimal.
+Each stop is described by its own straight-line distance from the origin; no round trip is computed. The fewest-stores plan breaks ties by the sum of those distances and then reference price. The cheapest plan breaks ties by number of stores and then distance. Missing prices yield unknown totals. The stock service supplies distances from the origin. A library caller may pass `rankStores` to `planPurchase` to rank branches by another distance, such as driving distance; `distanceKm` stays the reported straight line. Large searches have a bounded computation budget. Check `searchComplete`, `priceIncomplete` and `stockIncomplete` before describing a plan as optimal.
 
 The CLI and MCP ask once about unresolved commercial brands before checking stock. Active ingredients need no generic preference. Pass `includeGenerics: true` for the named brand followed by equivalent generics, or `false` for the named brand alone. A scripted CLI call without a decision returns `needs_generic_preference` and exit code 3. Library callers can enable the same check with `confirmBrands: true`.
 

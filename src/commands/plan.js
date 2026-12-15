@@ -106,10 +106,9 @@ export function renderPurchase(result) {
   }
   for (const plan of result.plans) {
     out.push((result.searchComplete ? '' : 'Melhor plano encontrado · ') + plan.label + (plan.unfilled.length ? ' · parcial' : '') + ' — ' +
-      [plan.stopCount + ' parada(s)', (formatKm(plan.roundTripKm) || 'distância desconhecida') + ' ida e volta',
-        formatPrice(plan.totalBRL) || 'total desconhecido'].join(' · '));
+      [plan.stopCount + ' parada(s)', formatPrice(plan.totalBRL) || 'total desconhecido'].join(' · '));
     for (const [i, stop] of plan.stops.entries()) {
-      out.push((i + 1) + '. ' + stop.name + ' · ' + formatAddress(stop.address));
+      out.push((i + 1) + '. ' + stop.name + ' · ' + formatAddress(stop.address) + (formatKm(stop.distanceKm) ? ' · ' + formatKm(stop.distanceKm) : ''));
       for (const p of stop.pickups) out.push('   ' + p.option + ' ' + p.packs + ' × ' + p.name + ' (' + p.type + ')');
     }
     if (plan.unfilled.length) out.push('Fora deste plano: ' + plan.unfilled.join(', '));
@@ -117,11 +116,10 @@ export function renderPurchase(result) {
   }
   if (result.tradeoff) {
     const d = result.tradeoff;
-    out.push('Economia estimada: ' + formatPrice(d.savingsBRL) + ' · diferença de paradas: ' + d.extraStops +
-      (d.extraKm == null ? '' : ' · diferença de percurso: ' + formatKm(d.extraKm)));
+    out.push('Economia estimada: ' + formatPrice(d.savingsBRL) + ' · diferença de paradas: ' + d.extraStops);
   }
-  if (result.plans.length) out.push('Comparação entre as filiais consultadas. Ida e volta em linha reta. Preços de referência do catálogo.');
-  if (!result.searchComplete || result.directoryFailed) out.push('Não foi possível confirmar a otimização completa de preço e percurso.');
+  if (result.plans.length) out.push('Comparação entre as filiais consultadas. Distância de cada filial em linha reta a partir da origem. Preços de referência do catálogo.');
+  if (!result.searchComplete || result.directoryFailed) out.push('Não foi possível confirmar a otimização completa de preço e distância.');
   if (result.priceIncomplete) out.push('Há preços desconhecidos. A comparação de totais considera os preços disponíveis.');
   if (result.stockIncomplete && result.plans.length) out.push('Planos consideram somente estoque confirmado.');
   if (result.scope !== 'nearest') out.push(describeRange(result));
