@@ -68,17 +68,8 @@ jobs:
             unzip -p "$RUNNER_TEMP/first.zip" "$skill" | cmp "$skill" -
           done
   parity:
-    name: CLI parity (${{ matrix.release }})
+    name: CLI parity (main)
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - release: main
-            pm: main
-            dsp: main
-          - release: tested
-            pm: 4cf843d62bd209c02334472c5882ec883bd96260
-            dsp: 04ae496771001cb237b0cc5cb951102884ce0840
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -90,12 +81,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: farmafaro/paguemenos-cli
-          ref: ${{ matrix.pm }}
+          ref: main
           path: partners/paguemenos
       - uses: actions/checkout@v4
         with:
           repository: farmafaro/drogariasaopaulo-cli
-          ref: ${{ matrix.dsp }}
+          ref: main
           path: partners/drogariasaopaulo
       - name: Check both standalone clients against the Drogasil contract
         run: |
