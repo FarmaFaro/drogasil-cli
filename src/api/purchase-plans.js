@@ -88,13 +88,24 @@ export function optimizePlans(lines, coordinates) {
       const old = best.get(key);
       if (!old || c.cost < old.cost) best.set(key, c);
     }
-    return { ...line, choices: [...best.values()].sort((a, b) =>
-      a.cost - b.cost || (a.store.distanceKm ?? Infinity) - (b.store.distanceKm ?? Infinity)) };
+    const rankOf = store => Number.isFinite(store.rankKm) ? store.rankKm : (store.distanceKm ?? Infinity);
+    return { ...line, choices: [...best.values()].sort((a, b) => a.cost - b.cost || rankOf(a.store) - rankOf(b.store)) };
   }).sort((a, b) => a.choices.length - b.choices.length);
   if (!items.length) return { plans: [], searchComplete: true };
   const minRemaining = Array(items.length + 1).fill(0);
   for (let i = items.length - 1; i >= 0; i--) minRemaining[i] = minRemaining[i + 1] + items[i].choices[0].cost;
-  const tour = routeFinder(stores, coordinates);
+  // Each stop counts by its own distance from the origin: plans compare stops,
+  // price and then the sum of those distances. No round trip is computed.
+  // A caller may rank by another distance, such as driving, with rankKm.
+  const oneWay = id => {
+    const store = stores.get(id);
+    return Number.isFinite(store.rankKm) ? store.rankKm : Number.isFinite(store.distanceKm) ? store.distanceKm : null;
+  };
+  const tour = ids => {
+    const order = [...ids].sort((a, b) => (oneWay(a) ?? Infinity) - (oneWay(b) ?? Infinity) || String(a).localeCompare(String(b)));
+    const km = order.map(oneWay);
+    return { ids: order, km: km.every(Number.isFinite) ? km.reduce((sum, value) => sum + value, 0) : null };
+  };
   const used = new Map(), stops = new Set(), picked = [];
   let fewest, cheapest, nodes = 0, exhausted = false, distancesComplete = true;
   const deadline = performance.now() + 1800;
@@ -103,7 +114,7 @@ export function optimizePlans(lines, coordinates) {
     if (fewest && picked.length === fewest.picks.length && stops.size > fewest.route.ids.length &&
         rank([cost, stops.size], [cheapest.cost, cheapest.route.ids.length]) > 0) return;
     const route = tour(stops);
-    distancesComplete &&= route.exact;
+    distancesComplete &&= route.km != null;
     const coverage = -picked.length;
     const distance = route.km ?? Infinity;
     const few = [coverage, stops.size, distance, cost];
@@ -144,7 +155,7 @@ export function optimizePlans(lines, coordinates) {
   function summarize(result, objective) {
     const assigned = new Set(result.picks.map(c => c.table));
     const labels = { both: 'Menos lojas e menor preço estimado', fewest_stores: 'Menos lojas', lowest_price: 'Menor preço estimado' };
-    return { objective, label: labels[objective], stopCount: result.route.ids.length, roundTripKm: result.route.km,
+    return { objective, label: labels[objective], stopCount: result.route.ids.length,
       totalBRL: Number.isFinite(result.cost) ? result.cost / 100 : null,
       unfilled: lines.filter(line => !assigned.has(line.label)).map(line => line.label),
       stops: result.route.ids.map(id => {

@@ -119,7 +119,7 @@ test('one purchase tool call returns both tables and a merged trip, including ca
   assert.deepEqual(skus.sort(), ['11', '22']);
   assert.equal(data.status, 'complete');
   assert.deepEqual(data.tables.map(t => [t.rows[0].option, t.rows[0].type]), [['A1', 'Genérico'], ['B1', 'Genérico']]);
-  assert.deepEqual(data.plans.map(p => [p.objective, p.roundTripKm, p.totalBRL]), [['both', 2, 15]]);
+  assert.deepEqual(data.plans.map(p => [p.objective, p.stopCount, p.totalBRL, 'roundTripKm' in p]), [['both', 1, 15, false]]);
 });
 
 test('one information call answers several products with no pricing or stock request', async t => {

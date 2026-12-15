@@ -66,11 +66,9 @@ test('two compact tables retain farther branches for the one-stop plan and quant
     [[['A1', '12', '1'], ['A2', '11', '3']], [['B1', '21', '2']]]);
   assert.deepEqual(d.plans.map(p => [p.objective, p.stops.map(s => s.id).sort(), p.totalBRL]),
     [['fewest_stores', ['3'], 15], ['lowest_price', ['1', '2'], 8]]);
-  assert.equal(d.plans[0].roundTripKm, 6);
-  assert.ok(Math.abs(d.plans[1].roundTripKm - 4.11195) < 0.0001);
-  assert.equal(d.tradeoff.savingsBRL, 7);
-  assert.equal(d.tradeoff.extraStops, 1);
-  assert.ok(d.tradeoff.extraKm < 0);
+  assert.ok(d.plans.every(p => !('roundTripKm' in p)), 'no round trip is computed');
+  assert.ok(d.plans[1].stops.every((s, i, all) => i === 0 || all[i - 1].distanceKm <= s.distanceKm), 'stops nearest first');
+  assert.deepEqual(d.tradeoff, { savingsBRL: 7, extraStops: 1 });
   assert.match(renderPurchase(d), /Qtd. em estoque/);
 });
 
@@ -277,4 +275,22 @@ test('a line chosen at a different retailer keeps its position without a catalog
   assert.equal(result.tables[0].status, 'selected_at_other_retailer');
   assert.deepEqual(result.tables[0].unavailable, []);
   assert.ok(!result.coverage?.canExpand);
+});
+
+test('rankStores picks the nearest stocked branch by the caller ranking and keeps the reported distance', async t => {
+  fixture(t);
+  const plain = await planPurchase(['Beta 1mg'], { origin });
+  assert.equal(plain.tables[0].rows[0].store.id, '2');
+  let seen;
+  const ranked = await planPurchase(['Beta 1mg'], { origin, rankStores: async stores => {
+    seen = stores.map(s => s.id).sort();
+    return new Map([['1', 9], ['2', 5], ['3', 0.5]]);
+  } });
+  assert.deepEqual(seen, ['1', '2', '3']);
+  const { store } = ranked.tables[0].rows[0];
+  assert.equal(store.id, '3');
+  assert.equal(store.distanceKm, 3);
+  assert.equal(store.rankKm, 0.5);
+  const failing = await planPurchase(['Beta 1mg'], { origin, rankStores: async () => { throw new Error('offline'); } });
+  assert.equal(failing.tables[0].rows[0].store.id, '2', 'a failed ranking keeps the reported order');
 });

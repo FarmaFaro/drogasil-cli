@@ -145,7 +145,29 @@ async function branchCoordinates() {
   return coordinates;
 }
 
-export async function planPurchase(items, { origin, store, expandSku = false, confirmBrands = false, expandSearch = false, includeBranchChoices = false } = {}) {
+// A caller may rank branches by another distance, such as driving distance:
+// rankStores receives the stocked branches and returns a Map of id to rankKm.
+// The nearest branch per option, the fixed nearest branch and the plans then
+// follow rankKm. distanceKm stays Drogasil's straight-line distance.
+const rankOf = store => Number.isFinite(store.rankKm) ? store.rankKm : (store.distanceKm ?? Infinity);
+
+async function rankInventory(stocks, rankStores) {
+  const byId = new Map();
+  for (const data of stocks.values()) for (const store of data.stores) if (!byId.has(store.id)) byId.set(store.id, store);
+  if (!byId.size) return;
+  let ranks;
+  try { ranks = await rankStores([...byId.values()]); } catch { return; }
+  if (!(ranks instanceof Map)) return;
+  for (const data of stocks.values()) {
+    for (const store of data.stores) {
+      const km = ranks.get(store.id);
+      if (Number.isFinite(km)) store.rankKm = km;
+    }
+    data.stores.sort((a, b) => rankOf(a) - rankOf(b));
+  }
+}
+
+export async function planPurchase(items, { origin, store, expandSku = false, confirmBrands = false, expandSearch = false, includeBranchChoices = false, rankStores } = {}) {
   origin = normalizeOrigin(origin);
   if (!origin) throw new TypeError('Supply a CEP or coordinates for a purchase plan');
   if (!Array.isArray(items) || !items.length) throw new TypeError('Supply at least one medication');
@@ -173,6 +195,7 @@ export async function planPurchase(items, { origin, store, expandSku = false, co
     expandSearch, allowExpansion: !store && prepared.every(p => p.products.length), tolerateErrors: true,
   });
   const stocks = new Map([...windows].map(([sku, window]) => [sku, inventory(sku, window, expandedSearch?.partial)]));
+  if (typeof rankStores === 'function') await rankInventory(stocks, rankStores);
   const nearestStore = [...stocks.values()].find(data => data.stores.length)?.stores[0];
   return planFromInventory(prepared.map(({ table, products }) => ({table, products:products.map(productInfo)})),
     stocks, {store, nearestStore, coverage, expandedSearch, includeBranchChoices, coordinatesFor:branchCoordinates});
@@ -188,8 +211,7 @@ export async function planFromInventory(prepared, stocks, {store, nearestStore, 
     populate(table, products, stocks, store === 'nearest', nearestStore?.id, choices);
     const priced = choices.filter(choice => Number.isFinite(choice.cost));
     if (priced.length) {
-      const best = priced.reduce((a, b) => b.cost < a.cost || (b.cost === a.cost &&
-        (b.store.distanceKm ?? Infinity) < (a.store.distanceKm ?? Infinity)) ? b : a);
+      const best = priced.reduce((a, b) => b.cost < a.cost || (b.cost === a.cost && rankOf(b.store) < rankOf(a.store)) ? b : a);
       table.lowestPricedStockedOption = best.option;
     }
     // Several incomplete direct hits can be shown, but the user must select
@@ -217,8 +239,7 @@ export async function planFromInventory(prepared, stocks, {store, nearestStore, 
   if (cheapest && fewest.totalBRL != null && cheapest.totalBRL != null &&
       fewest.unfilled.join() === cheapest.unfilled.join()) {
     tradeoff = { savingsBRL: Math.round((fewest.totalBRL - cheapest.totalBRL) * 100) / 100,
-      extraStops: cheapest.stopCount - fewest.stopCount, extraKm: cheapest.roundTripKm == null || fewest.roundTripKm == null ?
-        null : cheapest.roundTripKm - fewest.roundTripKm };
+      extraStops: cheapest.stopCount - fewest.stopCount };
   }
   const covered = prepared.length === 1 ? eligible.length : (fewest ? prepared.length - fewest.unfilled.length : 0);
   return { status: covered === prepared.length ? 'complete' : covered ? 'partial' : 'unfilled',
