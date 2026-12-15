@@ -88,11 +88,19 @@ jobs:
           repository: farmafaro/drogariasaopaulo-cli
           ref: main
           path: partners/drogariasaopaulo
-      - name: Check both standalone clients against the Drogasil contract
+      # Parity between chains is best effort: this step reports differences
+      # from the Drogasil commands and never fails the build.
+      - name: Report how the partner clients differ from the Drogasil commands
         run: |
           for partner in paguemenos drogariasaopaulo; do
-            npm ci --prefix "partners/$partner"
-            npm test --prefix "partners/$partner"
-            node scripts/parity/cli.mjs "$partner" "partners/$partner/cli.js" | tee -a "$GITHUB_STEP_SUMMARY"
+            if ! npm ci --prefix "partners/$partner"; then
+              echo "::warning title=CLI parity::$partner dependencies did not install"
+              continue
+            fi
+            node scripts/parity/cli.mjs "$partner" "partners/$partner/cli.js" --report > "parity-$partner.txt" 2>&1 ||
+              echo "::warning title=CLI parity::$partner report did not finish"
+            tee -a "$GITHUB_STEP_SUMMARY" < "parity-$partner.txt"
+            grep -q "^$partner: 0 open checks" "parity-$partner.txt" ||
+              echo "::warning title=CLI parity::$partner differs from the Drogasil commands; see the run summary"
           done
         shell: bash

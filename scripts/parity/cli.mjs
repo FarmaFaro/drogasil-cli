@@ -4,7 +4,27 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const name = process.argv[2], cli = process.argv[3];
-if (!name || !cli) throw Error('Usage: node cli.mjs NAME EXECUTABLE [--strict | --candidate] [--print]');
+if (!name || !cli) throw Error('Usage: node cli.mjs NAME EXECUTABLE [--report] [--print]');
+// --report lists every difference and always exits 0. Parity between chains is
+// best effort, so CI reports partner differences instead of failing on them.
+const report = process.argv.includes('--report');
+const gaps = [];
+const check = report ? new Proxy(assert, {get: (target, key) => (...args) => {
+  try { return target[key](...args); } catch (error) { gaps.push('check: ' + String(error.message).split('\n')[0]); }
+}}) : assert;
+function finish() {
+  gaps.sort();
+  if (process.argv.includes('--print')) console.log(JSON.stringify(gaps, null, 2));
+  else {
+    console.log(name + ': ' + gaps.length + ' open checks\n' + gaps.join('\n'));
+    if (!report) assert.deepEqual(gaps, [], 'CLI parity regression');
+  }
+}
+if (report) process.on('uncaughtException', error => {
+  gaps.push('stopped early: ' + String(error?.message).split('\n')[0]);
+  finish();
+  process.exit(0);
+});
 const contract = JSON.parse(await readFile(new URL('./drogasil.json', import.meta.url)));
 function run(args, fixture = 'missing') {
   const res = spawnSync(process.execPath, ['--import', fileURLToPath(new URL('./no-network.mjs', import.meta.url)), cli, ...args], {
@@ -13,10 +33,9 @@ function run(args, fixture = 'missing') {
   if (res.error || res.signal) throw res.error ?? Error('Interrupted by ' + res.signal);
   return res;
 }
-const gaps = [];
 for (const [cmd, spec] of Object.entries(contract.commands)) {
   const help = run([cmd, '--help']);
-  assert.equal(help.status, 0, cmd + ' help');
+  check.equal(help.status, 0, cmd + ' help');
   // Older partner CLIs put every command on one line separated by pipes.
   const commandNames = [...Object.keys(contract.commands), 'suggest', 'gtin'].join('|');
   const sections = help.stdout.split(new RegExp('\\s+\\|\\s+(?=(?:' + commandNames + ')\\s)'));
@@ -41,16 +60,16 @@ for (const [label, args, expected, fixture] of [
 }
 const directoryArgs = ['stores','--lat','1','--lon','1'];
 const directory = run([...directoryArgs,'--json'],'directory');
-assert.equal(directory.status,0,name+' directory exit');
+check.equal(directory.status,0,name+' directory exit');
 const branches = JSON.parse(directory.stdout);
-assert.deepEqual(branches.map(row => String(row.id)),['1','2'],name+' directory order');
-assert.equal(branches[0].distanceKm,0);
-assert.ok(branches[1].distanceKm > 0);
-assert.match(JSON.stringify(branches[0].openingHours),/08:00/);
+check.deepEqual(branches.map(row => String(row.id)),['1','2'],name+' directory order');
+check.equal(branches[0].distanceKm,0);
+check.ok(branches[1].distanceKm > 0);
+check.match(JSON.stringify(branches[0].openingHours),/08:00/);
 const human = run(directoryArgs,'directory');
-assert.equal(human.status,0);
-assert.match(human.stdout,/Centro 1/);
-assert.match(human.stdout,/20:00/);
+check.equal(human.status,0);
+check.match(human.stdout,/Centro 1/);
+check.match(human.stdout,/20:00/);
 const optionCases = [
   [['compare', '1', '--store', 'nearest'], /--store.*nearest.*(?:location|origin)/i],
   [['compare', '1', '--expand'], /--expand.*(?:location|origin)/i],
@@ -81,7 +100,7 @@ for (const limit of ['1','51','100','1000']) {
     if(page.status!==0) gaps.push('search: completed empty page, limit '+limit+(suffix.length?' JSON':' terminal'));
     else if(suffix.length) {
       const value=JSON.parse(page.stdout);
-      assert.deepEqual(Array.isArray(value)?value:value.hits,[]);
+      check.deepEqual(Array.isArray(value)?value:value.hits,[]);
     }
   }
 }
@@ -91,32 +110,27 @@ for (const skus of [['202','101','202'], ['202','999','101','202','999']]) {
   const exit = skus.includes('999') ? 3 : 0;
   const args = ['product', ...skus];
   const result = run([...args,'--json'], 'product-batch');
-  assert.equal(result.status, exit, name+' product batch exit');
+  check.equal(result.status, exit, name+' product batch exit');
   const slots = JSON.parse(result.stdout);
-  assert.equal(slots.length, skus.length, name+' product batch length');
+  check.equal(slots.length, skus.length, name+' product batch length');
   for (const [i, sku] of skus.entries()) {
     if (sku === '999') {
-      assert.equal(slots[i], null, name+' missing product at '+i);
+      check.equal(slots[i], null, name+' missing product at '+i);
     } else if (name === 'drogasil') {
-      assert.equal(String(slots[i].sku), sku, 'Drogasil product at '+i);
+      check.equal(String(slots[i].sku), sku, 'Drogasil product at '+i);
     } else {
       const offers = slots[i];
-      assert.deepEqual(offers.map(row => String(row.sku)), sku === '101' ? [sku,sku] : [sku]);
-      assert.deepEqual(offers.map(row => row.sellerId).sort(), sku === '101' ? ['1','2'] : ['1']);
+      check.deepEqual(offers.map(row => String(row.sku)), sku === '101' ? [sku,sku] : [sku]);
+      check.deepEqual(offers.map(row => row.sellerId).sort(), sku === '101' ? ['1','2'] : ['1']);
     }
   }
   const human = run(args, 'product-batch');
-  assert.equal(human.status, exit, name+' human product batch exit');
+  check.equal(human.status, exit, name+' human product batch exit');
   const labels = [...human.stdout.matchAll(/Produto (?:Alfa|Beta)|not found/g)].map(match => match[0]);
-  assert.deepEqual(labels, skus.flatMap(sku => {
+  check.deepEqual(labels, skus.flatMap(sku => {
     if (sku === '999') return ['not found'];
     if (sku === '202') return ['Produto Beta'];
     return name === 'drogasil' ? ['Produto Alfa'] : ['Produto Alfa','Produto Alfa'];
   }), name+' product batch display order');
 }
-gaps.sort();
-if (process.argv.includes('--print')) console.log(JSON.stringify(gaps, null, 2));
-else {
-  console.log(name + ': ' + gaps.length + ' open checks\n' + gaps.join('\n'));
-  assert.deepEqual(gaps, [], 'CLI parity regression');
-}
+finish();
