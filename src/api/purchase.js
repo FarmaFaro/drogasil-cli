@@ -101,7 +101,12 @@ async function prepareItem(item, label, catalog, expandSku) {
     brandSkus = products.filter(matchesBrand).map(p => String(p.sku));
   }
   if (item.includeGenerics !== undefined) table.requestedBrandSkus = brandSkus ?? [];
-  const filtered = brandOptions(products, brandSkus, item.includeGenerics).filter(p => {
+  // An ingredient request names no brand to list first, so accepting generics
+  // leaves every matching product eligible. Callers may repeat the ingredient as the brand.
+  const brandIsIngredient = item.brand && (fold(item.brand) === fold(result.requestedIngredientName ?? '') ||
+    (fold(item.query) + ' ').startsWith(fold(item.brand) + ' '));
+  const anyBrand = item.includeGenerics && result.requestedIngredientName && (!item.brand || brandIsIngredient);
+  const filtered = brandOptions(products, brandSkus, anyBrand ? undefined : item.includeGenerics).filter(p => {
     if (requiredSku && String(p.sku) !== requiredSku) return false;
     if (item.genericOnly && productInfo(p).type !== 'Genérico') return false;
     return !item.brand || item.includeGenerics !== undefined || matchesBrand(p);

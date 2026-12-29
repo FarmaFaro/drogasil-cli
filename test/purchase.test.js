@@ -200,6 +200,31 @@ test('brand consent precedes stock, restricts both plans and pins the requested 
   assert.equal(brand.status, 'unfilled');
 });
 
+test('accepting generics keeps every product of a named ingredient and still restricts a named brand', async t => {
+  const { products, calls } = fixture(t);
+  const skus = async item => {
+    const { tables: [table] } = await planPurchase([item], { origin });
+    return [table.status, table.rows.map(p => p.sku)];
+  };
+  // Structured presentations and packs confirmed only by their titles take different catalog paths.
+  for (const structured of [true, false]) {
+    if (!structured) for (const p of products.slice(0, 2)) p.filters = {};
+    const query = 'Example 1mg 10 comprimidos';
+    assert.deepEqual(await skus({ query }), ['matches', ['12', '11']]);
+    assert.deepEqual(await skus({ query, includeGenerics: true }), ['matches', ['12', '11']]);
+    assert.deepEqual(await skus({ query, brand: 'Example', includeGenerics: true }), ['matches', ['12', '11']]);
+    assert.deepEqual(await skus({ query, genericOnly: true, includeGenerics: true }), ['matches', ['12']]);
+    assert.deepEqual(await skus({ query, selectedSku: '11', includeGenerics: true }), ['matches', ['11']]);
+    assert.deepEqual(await skus({ query, brand: 'Alpha', includeGenerics: true }), ['matches', ['11', '12']]);
+    calls.length = 0;
+    assert.deepEqual(await skus({ query, brand: 'Ausente', includeGenerics: true }), ['preference_unavailable', []]);
+    assert.deepEqual(calls, []);
+  }
+  for (const p of products.slice(0, 2)) p.filters = { 'Forma farmacêutica': 'Comprimido' };
+  assert.deepEqual(await skus({ query: 'Alpha 1mg', includeGenerics: true }), ['matches', ['11', '12']]);
+  assert.deepEqual(await skus({ query: 'Alpha 1mg', includeGenerics: false }), ['matches', ['11']]);
+});
+
 test('explicit brand can include a qualifier from the matched commercial presentation', async t => {
   const { products } = fixture(t);
   products[0].name = 'Alpha GTS 1mg 10 comprimidos';
