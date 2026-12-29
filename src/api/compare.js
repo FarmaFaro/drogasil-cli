@@ -186,9 +186,9 @@ export async function compareProducts(query, { origin = null, store, resolveName
     info.requestedBrandName = resolved.name;
     info.requestedBrandSkus = refs.map(p => String(p.sku));
   }
-  if (resolved?.kind === 'ingredient' && requestsDrops(query)) {
+  if (resolved?.kind === 'ingredient') {
     info.requestedIngredientName = resolved.name;
-    info.referenceSkus = refs.map(p => String(p.sku));
+    if (requestsDrops(query)) info.referenceSkus = refs.map(p => String(p.sku));
   }
   if (!info.requestedBrandSkus && resolved?.kind === 'text') {
     const brand = refs[0].brand;
